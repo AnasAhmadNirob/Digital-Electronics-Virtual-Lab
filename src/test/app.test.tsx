@@ -191,4 +191,19 @@ describe("DEVL Milestone 1 Dashboard", () => {
     });
     expect(within(inspector).getByText(/Belongs to Gate 2/)).toBeInTheDocument();
   });
+
+  it("toggles between Dark and Light mode and shows About the Interface on startup", () => {
+    render(<App />);
+    const inspector = screen.getByRole("complementary", { name: "Properties inspector" });
+    expect(within(inspector).getByText("About the Interface")).toBeInTheDocument();
+    expect(screen.queryByText(/Schematic Workspace · Empty/i)).not.toBeInTheDocument();
+
+    const lightBtn = screen.getByRole("button", { name: "Switch to Light Mode" });
+    fireEvent.click(lightBtn);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+    const darkBtn = screen.getByRole("button", { name: "Switch to Dark Mode" });
+    fireEvent.click(darkBtn);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
 });

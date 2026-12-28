@@ -11,7 +11,6 @@ import {
   Crosshair,
   Grid3X3,
   Hand,
-  Layers,
   Magnet,
   Maximize2,
   MousePointer2,
@@ -73,7 +72,7 @@ interface DragMoveState {
   beforeSnapshot: ProjectSnapshot;
 }
 
-export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
+export function WorkspaceCanvas(_props: WorkspaceCanvasProps) {
   const project = useCircuitStore((s) => s.project);
   const updateSettings = useCircuitStore((s) => s.updateSettings);
   const addComponent = useCircuitStore((s) => s.addComponent);
@@ -88,7 +87,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const deleteBreadboardJumper = useCircuitStore((s) => s.deleteBreadboardJumper);
 
   const appendLog = useSimulationStore((s) => s.appendLog);
-  const runSimulation = useSimulationStore((s) => s.runSimulation);
   const simResult = useSimulationStore((s) => s.result);
   const externalInputs = useSimulationStore((s) => s.externalInputs);
   const toggleSwitchValue = useSimulationStore((s) => s.toggleSwitchValue);
@@ -100,7 +98,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
   const resetZoom = useUiStore((s) => s.resetZoom);
-  const selectCatalogType = useUiStore((s) => s.selectCatalogType);
   const draggedCatalogType = useUiStore((s) => s.draggedCatalogType);
   const setDraggedCatalogType = useUiStore((s) => s.setDraggedCatalogType);
   const selectedComponentIds = useUiStore((s) => s.selectedComponentIds);
@@ -122,9 +119,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const setInspectedPin = useUiStore((s) => s.setInspectedPin);
   const highlightedUnit = useUiStore((s) => s.highlightedUnit);
   const setHighlightedUnit = useUiStore((s) => s.setHighlightedUnit);
-  const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
-  const toggleRightSidebar = useUiStore((s) => s.toggleRightSidebar);
-  const setMobileRightDrawerOpen = useUiStore((s) => s.setMobileRightDrawerOpen);
 
   const [pan, setPan] = useState<Position>({ x: 0, y: 0 });
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 500 });
@@ -637,47 +631,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     setDraggingBend({ wireId, index, position: { ...wp } });
   };
 
-  const loadStarterAndGate = () => {
-    const swA = addComponent("input-toggle", { x: -180, y: -40 });
-    const swB = addComponent("input-toggle", { x: -180, y: 40 });
-    const gate = addComponent("gate-and", { x: -20, y: 0 });
-    const led = addComponent("output-led-green", { x: 140, y: 0 });
-    const gnd = addComponent("power-gnd", { x: 240, y: 60 });
-    if (!swA || !swB || !gate || !led || !gnd) return;
-    addWire({ componentId: swA.id, pinId: swA.pins[0].id }, { componentId: gate.id, pinId: gate.pins[0].id });
-    addWire({ componentId: swB.id, pinId: swB.pins[0].id }, { componentId: gate.id, pinId: gate.pins[1].id });
-    addWire({ componentId: gate.id, pinId: gate.pins[2].id }, { componentId: led.id, pinId: led.pins[0].id });
-    addWire(
-      { componentId: led.id, pinId: led.pins[1].id },
-      { componentId: gnd.id, pinId: gnd.pins[0].id },
-      [{ x: 240, y: 0 }],
-    );
-    const latest = useCircuitStore.getState().project;
-    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
-    appendLog("info", "STARTER", "Loaded AND Gate starter circuit — click switches to toggle inputs!");
-  };
-
-  const loadStarterFlipFlop = () => {
-    const vcc = addComponent("power-vcc", { x: -240, y: -120 });
-    const gnd = addComponent("power-gnd", { x: -240, y: 120 });
-    const swD = addComponent("input-toggle", { x: -220, y: -20 });
-    const pulse = addComponent("input-manual-clock", { x: -220, y: 40 });
-    const ic = addComponent("ttl-7474", { x: 0, y: 0 });
-    const probeQ = addComponent("output-probe", { x: 220, y: -20 });
-    if (!vcc || !gnd || !swD || !pulse || !ic || !probeQ) return;
-    const find = (name: string) => ic.pins.find((p) => p.name === name)!;
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("VCC").id }, [{ x: 120, y: -120 }]);
-    addWire({ componentId: gnd.id, pinId: gnd.pins[0].id }, { componentId: ic.id, pinId: find("GND").id });
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1PRE").id });
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1CLR").id });
-    addWire({ componentId: swD.id, pinId: swD.pins[0].id }, { componentId: ic.id, pinId: find("1D").id });
-    addWire({ componentId: pulse.id, pinId: pulse.pins[0].id }, { componentId: ic.id, pinId: find("1CLK").id });
-    addWire({ componentId: ic.id, pinId: find("1Q").id }, { componentId: probeQ.id, pinId: probeQ.pins[0].id });
-    const latest = useCircuitStore.getState().project;
-    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
-    appendLog("info", "STARTER", "Loaded SN7474N D Flip-Flop demo — toggle D and click Pulse CLK!");
-  };
-
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!isSchematic) {
       if (activeJumperSourceHoleId) {
@@ -785,15 +738,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
       appendLog("info", "BREADBOARD", `Auto-placed ${count} component(s) across the board.`);
     } else {
       appendLog("info", "BREADBOARD", "All schematic components are already placed (or no free slots).");
-    }
-  };
-
-  const handleOpenWorkspaceProperties = () => {
-    selectCatalogType(null);
-    clearSelection();
-    if (!rightSidebarOpen) toggleRightSidebar();
-    if (window.innerWidth < 1024) {
-      setMobileRightDrawerOpen(true);
     }
   };
 
@@ -1354,51 +1298,6 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
                 <span className="text-[#FBBF24]">{unplacedCount} unplaced</span>
               </>
             )}
-          </div>
-        )}
-
-        {/* Non-blocking Empty Guidance Overlay in Schematic Mode */}
-        {isSchematic && project.components.length === 0 && !dropGhost && (
-          <div className="pointer-events-none relative z-10 flex flex-col items-center p-4">
-            <div className="pointer-events-auto w-full max-w-[440px] rounded-[8px] border border-[#2B3B55] bg-[#131C2E]/95 p-5 text-center shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[8px] border border-[#38BDF8]/40 bg-gradient-to-br from-[#38BDF8]/20 to-[#A78BFA]/20 text-[#38BDF8]">
-                <Layers className="h-5 w-5" />
-              </div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#38BDF8]">
-                Schematic Workspace · Empty
-              </div>
-              <h1 className="mt-1.5 text-sm font-semibold text-[#F1F5F9]">
-                Build a circuit or launch a starter lab
-              </h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                Drag parts from the Component Library, click a pin to wire nets ({" "}
-                <strong className="text-[#7DD3FC]">left-click canvas to bend</strong>), press{" "}
-                <kbd className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1 font-mono text-[10px] text-[#E2E8F0]">
-                  R
-                </kbd>{" "}
-                to rotate, and{" "}
-                <kbd className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1 font-mono text-[10px] text-[#E2E8F0]">
-                  Del
-                </kbd>{" "}
-                to remove.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <Button variant="primary" size="xs" onClick={loadStarterAndGate}>
-                  Try AND Gate
-                </Button>
-                <Button variant="outline" size="xs" onClick={loadStarterFlipFlop}>
-                  Try 7474 D Flip-Flop
-                </Button>
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
-                <Button variant="ghost" size="xs" onClick={() => onNavigate("library")}>
-                  Open Component Catalog
-                </Button>
-                <Button variant="ghost" size="xs" onClick={handleOpenWorkspaceProperties}>
-                  Workspace Settings
-                </Button>
-              </div>
-            </div>
           </div>
         )}
 

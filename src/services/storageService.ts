@@ -4,11 +4,14 @@ import { parseAndValidateProjectJson, serializeProject } from "./projectJson";
 const UI_PREFS_KEY = "devl:ui-preferences:v1";
 const DRAFT_PROJECT_KEY = "devl:draft-project:v1";
 
+export type UiTheme = "dark" | "light";
+
 export interface StoredUiPreferences {
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
   bottomPanelOpen: boolean;
   bottomPanelHeight: number;
+  theme: UiTheme;
 }
 
 const DEFAULT_UI_PREFS: StoredUiPreferences = {
@@ -16,6 +19,7 @@ const DEFAULT_UI_PREFS: StoredUiPreferences = {
   rightSidebarOpen: true,
   bottomPanelOpen: true,
   bottomPanelHeight: 196,
+  theme: "dark",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,6 +53,7 @@ export function loadUiPreferences(): StoredUiPreferences {
         parsed.bottomPanelHeight <= 420
           ? parsed.bottomPanelHeight
           : DEFAULT_UI_PREFS.bottomPanelHeight,
+      theme: parsed.theme === "light" ? "light" : "dark",
     };
   } catch {
     return DEFAULT_UI_PREFS;

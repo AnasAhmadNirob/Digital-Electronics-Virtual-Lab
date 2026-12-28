@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { X } from "lucide-react";
 import { TopNavBar } from "../components/layout/TopNavBar";
 import { ComponentLibrary } from "../components/panels/ComponentLibrary";
@@ -44,9 +44,14 @@ function RouteLoadingFallback() {
 
 export function App() {
   const { activeRoute, navigate } = useHashRoute();
+  const theme = useUiStore((s) => s.theme);
   useKeyboardShortcuts();
   useSimulationSync();
   useProjectPersistence();
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   const leftSidebarOpen = useUiStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);

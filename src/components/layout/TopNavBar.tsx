@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Layers,
   Menu,
+  Moon,
   PanelLeft,
   PanelRight,
   Pause,
@@ -15,6 +16,7 @@ import {
   Redo2,
   Save,
   Square,
+  Sun,
   Undo2,
   X,
 } from "lucide-react";
@@ -62,6 +64,8 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
 
   const leftSidebarOpen = useUiStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
+  const theme = useUiStore((s) => s.theme);
+  const toggleTheme = useUiStore((s) => s.toggleTheme);
   const toggleLeftSidebar = useUiStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useUiStore((s) => s.toggleRightSidebar);
   const setMobileLeftDrawerOpen = useUiStore((s) => s.setMobileLeftDrawerOpen);
@@ -326,6 +330,20 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
 
       {/* Right: Project Controls, Mode Switch, Sim Controls & Inspector Toggle */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={toggleTheme}
+          title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          className="border border-[#263342] bg-[#0B0F14]"
+        >
+          {theme === "dark" ? (
+            <Sun className="h-3.5 w-3.5 text-[#FBBF24]" />
+          ) : (
+            <Moon className="h-3.5 w-3.5 text-[#3B82F6]" />
+          )}
+        </Button>
         <ProjectSaveStatus onOpenProjects={() => onNavigate("projects")} />
         <div className="hidden items-center gap-0.5 rounded-[4px] border border-[#263342] bg-[#0B0F14] p-0.5 sm:flex">
           <Button

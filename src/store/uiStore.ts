@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { BottomPanelTab, ComponentCategoryId, PinReference, Position } from "../types";
-import { loadUiPreferences, saveUiPreferences } from "../services/storageService";
+import { loadUiPreferences, saveUiPreferences, type UiTheme } from "../services/storageService";
 
 export type AppRoute = "workbench" | "projects" | "instruments" | "library" | "roadmap";
 export type WorkspaceTool = "select" | "pan" | "wire";
@@ -13,6 +13,7 @@ const initialPrefs =
         rightSidebarOpen: true,
         bottomPanelOpen: true,
         bottomPanelHeight: 196,
+        theme: "dark" as UiTheme,
       };
 
 const ALL_CATEGORIES: ComponentCategoryId[] = [
@@ -32,6 +33,7 @@ function persistPanelState(state: {
   rightSidebarOpen: boolean;
   bottomPanelOpen: boolean;
   bottomPanelHeight: number;
+  theme: UiTheme;
 }): void {
   if (typeof window === "undefined") return;
   saveUiPreferences({
@@ -39,11 +41,13 @@ function persistPanelState(state: {
     rightSidebarOpen: state.rightSidebarOpen,
     bottomPanelOpen: state.bottomPanelOpen,
     bottomPanelHeight: state.bottomPanelHeight,
+    theme: state.theme,
   });
 }
 
 interface UiStoreState {
   activeRoute: AppRoute;
+  theme: UiTheme;
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
   mobileLeftDrawerOpen: boolean;
@@ -74,6 +78,8 @@ interface UiStoreState {
   newProjectDialogOpen: boolean;
 
   setActiveRoute: (route: AppRoute) => void;
+  setTheme: (theme: UiTheme) => void;
+  toggleTheme: () => void;
   toggleLeftSidebar: () => void;
   toggleRightSidebar: () => void;
   setMobileLeftDrawerOpen: (open: boolean) => void;
@@ -128,6 +134,7 @@ const ZOOM_STEP = 10;
 
 export const useUiStore = create<UiStoreState>((set, get) => ({
   activeRoute: "workbench",
+  theme: initialPrefs.theme,
   leftSidebarOpen: initialPrefs.leftSidebarOpen,
   rightSidebarOpen: initialPrefs.rightSidebarOpen,
   mobileLeftDrawerOpen: false,
@@ -157,6 +164,19 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   newProjectDialogOpen: false,
 
   setActiveRoute: (route) => set({ activeRoute: route }),
+
+  setTheme: (theme) => {
+    set({ theme });
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", theme);
+    }
+    persistPanelState({ ...get(), theme });
+  },
+
+  toggleTheme: () => {
+    const next: UiTheme = get().theme === "dark" ? "light" : "dark";
+    get().setTheme(next);
+  },
 
   toggleLeftSidebar: () => {
     const next = !get().leftSidebarOpen;
