@@ -6,7 +6,9 @@ import {
 } from "../features/workspace/componentLayout";
 import {
   buildOrthogonalPoints,
+  computeCrossoverBridges,
   insertWaypointInOrder,
+  pointsToSvgPathWithBridges,
   rotateOffset,
   screenToWorld,
   snapPosition,
@@ -160,6 +162,26 @@ describe("Rotation & pin positioning", () => {
       "vertical",
     );
     expect(verticalFirst[1]).toEqual({ x: 0, y: 80 });
+
+    // Crossover bridges: generate arc only when different nets cross orthogonally
+    const diffBridges = computeCrossoverBridges([
+      { wireId: "w1", netKey: "n1", points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] },
+      { wireId: "w2", netKey: "n2", points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] },
+    ]);
+    expect(diffBridges.get("w1")).toEqual([{ x: 50, y: 50 }]);
+    const arcPath = pointsToSvgPathWithBridges(
+      [{ x: 0, y: 50 }, { x: 100, y: 50 }],
+      diffBridges.get("w1"),
+      6,
+    );
+    expect(arcPath).toContain("A 6 6 0 0 1 56 50");
+
+    // Same-net crossings stay flat (no bridge arc)
+    const sameBridges = computeCrossoverBridges([
+      { wireId: "w1", netKey: "n1", points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] },
+      { wireId: "w2", netKey: "n1", points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] },
+    ]);
+    expect(sameBridges.size).toBe(0);
   });
 });
 

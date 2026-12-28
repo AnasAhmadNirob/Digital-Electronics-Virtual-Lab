@@ -3,7 +3,9 @@ import type { CircuitComponent, LogicValue, PinReference, Position, Wire } from 
 import { getPinWorldAnchor } from "./componentLayout";
 import {
   buildOrthogonalPoints,
+  computeCrossoverBridges,
   pointsToSvgPath,
+  pointsToSvgPathWithBridges,
   polylineLabelAnchor,
   type BendOrientation,
   type PinSide,
@@ -114,32 +116,51 @@ export function WireLayer({
     }
   }
 
+  // Precompute all placed wire polylines so unconnected crossings render jump-over arcs.
+  const resolvedWires = wires
+    .map((wire) => {
+      const srcComp = components.find((c) => c.id === wire.source.componentId);
+      const dstComp = components.find((c) => c.id === wire.target.componentId);
+      if (!srcComp || !dstComp) return null;
+      const srcAnchor = getPinWorldAnchor(srcComp, wire.source.pinId);
+      const dstAnchor = getPinWorldAnchor(dstComp, wire.target.pinId);
+      if (!srcAnchor || !dstAnchor) return null;
+
+      const liveWaypoints =
+        draggingBend && draggingBend.wireId === wire.id && wire.waypoints
+          ? wire.waypoints.map((wp, idx) =>
+              idx === draggingBend.index ? draggingBend.position : wp,
+            )
+          : wire.waypoints;
+
+      const points = buildOrthogonalPoints(
+        srcAnchor.position,
+        dstAnchor.position,
+        srcAnchor.side,
+        dstAnchor.side,
+        liveWaypoints,
+      );
+      return {
+        wire,
+        liveWaypoints,
+        points,
+        netKey: wire.netId ?? wire.id,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const crossoverBridges = computeCrossoverBridges(
+    resolvedWires.map((rw) => ({
+      wireId: rw.wire.id,
+      netKey: rw.netKey,
+      points: rw.points,
+    })),
+  );
+
   return (
     <g data-layer="wires">
-      {wires.map((wire) => {
-        const srcComp = components.find((c) => c.id === wire.source.componentId);
-        const dstComp = components.find((c) => c.id === wire.target.componentId);
-        if (!srcComp || !dstComp) return null;
-
-        const srcAnchor = getPinWorldAnchor(srcComp, wire.source.pinId);
-        const dstAnchor = getPinWorldAnchor(dstComp, wire.target.pinId);
-        if (!srcAnchor || !dstAnchor) return null;
-
-        const liveWaypoints =
-          draggingBend && draggingBend.wireId === wire.id && wire.waypoints
-            ? wire.waypoints.map((wp, idx) =>
-                idx === draggingBend.index ? draggingBend.position : wp,
-              )
-            : wire.waypoints;
-
-        const points = buildOrthogonalPoints(
-          srcAnchor.position,
-          dstAnchor.position,
-          srcAnchor.side,
-          dstAnchor.side,
-          liveWaypoints,
-        );
-        const d = pointsToSvgPath(points);
+      {resolvedWires.map(({ wire, liveWaypoints, points }) => {
+        const d = pointsToSvgPathWithBridges(points, crossoverBridges.get(wire.id), 6);
         const isSelected = selectedWireSet.has(wire.id);
         const isSameNet = !isSelected && wire.netId !== undefined && selectedNetIds.has(wire.netId);
         const isConflicted = wire.netId !== undefined && conflictSet.has(wire.netId);

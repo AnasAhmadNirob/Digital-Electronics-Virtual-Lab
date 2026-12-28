@@ -307,6 +307,108 @@ export function pointsToSvgPath(points: readonly Position[]): string {
     .join(" ");
 }
 
+export interface WirePolylineEntry {
+  wireId: string;
+  netKey: string;
+  points: readonly Position[];
+}
+
+/**
+ * Compute orthogonal crossover bridge positions where a horizontal segment of one wire
+ * passes strictly over a vertical segment belonging to a DIFFERENT electrical net.
+ * Shared-net crossings and pin endpoints are excluded so real junctions stay flat.
+ */
+export function computeCrossoverBridges(
+  entries: readonly WirePolylineEntry[],
+  margin = 8,
+): Map<string, Position[]> {
+  const bridgesByWire = new Map<string, Position[]>();
+
+  for (let i = 0; i < entries.length; i++) {
+    const hWire = entries[i];
+    for (let s1 = 0; s1 < hWire.points.length - 1; s1++) {
+      const a = hWire.points[s1];
+      const b = hWire.points[s1 + 1];
+      // Only horizontal segments render jump-over arcs for clean, consistent schematics.
+      if (Math.abs(a.y - b.y) > 0.5) continue;
+      const hY = a.y;
+      const hMinX = Math.min(a.x, b.x);
+      const hMaxX = Math.max(a.x, b.x);
+
+      for (let j = 0; j < entries.length; j++) {
+        if (i === j) continue;
+        const vWire = entries[j];
+        if (hWire.netKey === vWire.netKey) continue;
+
+        for (let s2 = 0; s2 < vWire.points.length - 1; s2++) {
+          const c = vWire.points[s2];
+          const d = vWire.points[s2 + 1];
+          if (Math.abs(c.x - d.x) > 0.5) continue;
+          const vX = c.x;
+          const vMinY = Math.min(c.y, d.y);
+          const vMaxY = Math.max(c.y, d.y);
+
+          if (
+            vX > hMinX + margin &&
+            vX < hMaxX - margin &&
+            hY > vMinY + margin &&
+            hY < vMaxY - margin
+          ) {
+            let list = bridgesByWire.get(hWire.wireId);
+            if (!list) {
+              list = [];
+              bridgesByWire.set(hWire.wireId, list);
+            }
+            if (!list.some((p) => Math.abs(p.x - vX) < 4 && Math.abs(p.y - hY) < 4)) {
+              list.push({ x: vX, y: hY });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return bridgesByWire;
+}
+
+/**
+ * Convert an orthogonal polyline into an SVG path string with smooth semicircular
+ * jump-over bridge arcs at unconnected crossover points along horizontal segments.
+ */
+export function pointsToSvgPathWithBridges(
+  points: readonly Position[],
+  bridges: readonly Position[] | undefined,
+  radius = 6,
+): string {
+  if (!bridges || bridges.length === 0) return pointsToSvgPath(points);
+  if (points.length === 0) return "";
+
+  const parts: string[] = [`M ${points[0].x} ${points[0].y}`];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (Math.abs(a.y - b.y) <= 0.5) {
+      const goingRight = b.x >= a.x;
+      const minX = Math.min(a.x, b.x);
+      const maxX = Math.max(a.x, b.x);
+      const segBridges = bridges
+        .filter((p) => Math.abs(p.y - a.y) <= 0.5 && p.x > minX + radius && p.x < maxX - radius)
+        .sort((p1, p2) => (goingRight ? p1.x - p2.x : p2.x - p1.x));
+
+      for (const cross of segBridges) {
+        const enterX = goingRight ? cross.x - radius : cross.x + radius;
+        const exitX = goingRight ? cross.x + radius : cross.x - radius;
+        // Sweep flag 1 when going right arches upward; 0 when going left arches upward.
+        const sweep = goingRight ? 1 : 0;
+        parts.push(`L ${enterX} ${a.y}`);
+        parts.push(`A ${radius} ${radius} 0 0 ${sweep} ${exitX} ${a.y}`);
+      }
+    }
+    parts.push(`L ${b.x} ${b.y}`);
+  }
+  return parts.join(" ");
+}
+
 /** Return the midpoint along the longest segment of a polyline (for wire label placement). */
 export function polylineLabelAnchor(points: readonly Position[]): Position {
   if (points.length === 0) return { x: 0, y: 0 };

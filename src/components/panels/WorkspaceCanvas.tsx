@@ -136,7 +136,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     index: number;
     position: Position;
   } | null>(null);
-  const [bendOrientation, setBendOrientation] = useState<BendOrientation>("horizontal");
+  const [bendOrientation, setBendOrientation] = useState<BendOrientation | null>(null);
 
   const panOriginRef = useRef<{ x: number; y: number; startPanX: number; startPanY: number } | null>(
     null,
@@ -200,6 +200,23 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     return bestPin;
   }, [isSchematic, activeWireSource, rawCursorWorld, hoveredPin, project.components, project.wires]);
 
+  // Automatically bend following the user's pointer direction unless flipped manually via Tab/button.
+  const effectiveBendOrientation = useMemo<BendOrientation>(() => {
+    if (bendOrientation !== null) return bendOrientation;
+    if (!activeWireSource || !rawCursorWorld) return "horizontal";
+    let origin: Position | null = null;
+    if (activeWireWaypoints.length > 0) {
+      origin = activeWireWaypoints[activeWireWaypoints.length - 1];
+    } else {
+      const srcComp = project.components.find((c) => c.id === activeWireSource.componentId);
+      origin = srcComp ? (getPinWorldAnchor(srcComp, activeWireSource.pinId)?.position ?? null) : null;
+    }
+    if (!origin) return "horizontal";
+    const dx = Math.abs(rawCursorWorld.x - origin.x);
+    const dy = Math.abs(rawCursorWorld.y - origin.y);
+    return dx >= dy ? "horizontal" : "vertical";
+  }, [bendOrientation, activeWireSource, activeWireWaypoints, rawCursorWorld, project.components]);
+
   // Track whether hovered pin would form an invalid wire target.
   const invalidTargetPinKey = useMemo(() => {
     if (!activeWireSource || !hoveredPin) return null;
@@ -238,7 +255,9 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
         setSpacePressed(true);
       } else if (event.key === "Tab" && useUiStore.getState().activeWireSource) {
         event.preventDefault();
-        setBendOrientation((prev) => (prev === "horizontal" ? "vertical" : "horizontal"));
+        setBendOrientation((prev) =>
+          (prev ?? "horizontal") === "horizontal" ? "vertical" : "horizontal",
+        );
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -293,8 +312,9 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     }
 
     // While wiring: if cursor is magnetically locked onto a valid pin, finish wire cleanly;
-    // otherwise drop a snapped bend waypoint!
+    // otherwise drop a snapped bend waypoint following user direction (skip 2nd click of double-click).
     if (activeWireSource) {
+      if (event.detail >= 2) return;
       if (magneticPin) {
         const result = addWire(
           activeWireSource,
@@ -310,6 +330,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
             `Connected ${srcLabel} ↔ ${dstLabel}${result.net ? ` on net ${result.net.name}` : ""}${activeWireWaypoints.length > 0 ? ` (${activeWireWaypoints.length} bend(s))` : ""}.`,
           );
           setActiveWireSource(null);
+          setBendOrientation(null);
           if (result.wire) selectWires([result.wire.id], false);
         }
         return;
@@ -318,6 +339,8 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
       if (world) {
         const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
         addActiveWireWaypoint(snapped);
+        // Reset manual override so the next segment naturally tracks pointer direction again.
+        setBendOrientation(null);
       }
       return;
     }
@@ -518,6 +541,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
 
     if (!activeWireSource) {
       setActiveWireSource(ref);
+      setBendOrientation(null);
       const label = formatPinRef(project.components, ref);
       appendLog(
         "info",
@@ -545,6 +569,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
       `Connected ${srcLabel} ↔ ${dstLabel}${result.net ? ` on net ${result.net.name}` : ""}${activeWireWaypoints.length > 0 ? ` (${activeWireWaypoints.length} bend(s))` : ""}.`,
     );
     setActiveWireSource(null);
+    setBendOrientation(null);
     if (result.wire) {
       selectWires([result.wire.id], false);
     }
@@ -1017,6 +1042,25 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
         ref={viewportRef}
         data-testid="workspace-viewport"
         onMouseDown={handleViewportMouseDown}
+        onDoubleClick={(event) => {
+          if (!isSchematic || !activeWireSource) return;
+          event.preventDefault();
+          if (magneticPin) {
+            const result = addWire(
+              activeWireSource,
+              magneticPin,
+              activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+            );
+            if (result.ok && result.wire) {
+              selectWires([result.wire.id], false);
+              appendLog("info", "WIRE", "Connected wire on double-click.");
+            }
+          } else {
+            appendLog("info", "WIRE", "Stopped wire drawing.");
+          }
+          setActiveWireSource(null);
+          setBendOrientation(null);
+        }}
         onMouseMove={handleViewportMouseMove}
         onMouseUp={finalizePointer}
         onMouseLeave={() => {
@@ -1158,7 +1202,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
                 hoveredPin={hoveredPin}
                 previewEnd={cursorWorld ?? rawCursorWorld}
                 previewInvalid={invalidTargetPinKey !== null}
-                bendOrientation={bendOrientation}
+                bendOrientation={effectiveBendOrientation}
                 magneticPin={magneticPin}
                 draggingBend={draggingBend}
                 netValues={simResult?.netValues}
@@ -1355,12 +1399,14 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
               <button
                 type="button"
                 onClick={() =>
-                  setBendOrientation((prev) => (prev === "horizontal" ? "vertical" : "horizontal"))
+                  setBendOrientation((prev) =>
+                    (prev ?? effectiveBendOrientation) === "horizontal" ? "vertical" : "horizontal",
+                  )
                 }
                 title="Flip bend corner direction (Tab)"
                 className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 text-[9.5px] text-[#E2E8F0] hover:border-[#38BDF8]"
               >
-                Flip ({bendOrientation === "horizontal" ? "H→V" : "V→H"})
+                Flip ({effectiveBendOrientation === "horizontal" ? "H→V" : "V→H"})
               </button>
               <button
                 type="button"
@@ -1373,11 +1419,14 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveWireSource(null)}
-                title="Cancel wire (Esc or right-click)"
+                onClick={() => {
+                  setActiveWireSource(null);
+                  setBendOrientation(null);
+                }}
+                title="Stop wire (Double-click, Esc, or right-click)"
                 className="rounded-[3px] border border-[#F43F5E]/40 bg-[#F43F5E]/12 px-1.5 py-0.5 text-[9.5px] text-[#FDA4AF] hover:bg-[#F43F5E]/20"
               >
-                Cancel
+                Stop (Dbl-click)
               </button>
             </div>
           </div>
