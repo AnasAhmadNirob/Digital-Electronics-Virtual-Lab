@@ -16,7 +16,7 @@ export function RoadmapView({ onNavigate }: RoadmapViewProps) {
         <div className="flex flex-col justify-between gap-3 border-b border-[#263342] pb-4 sm:flex-row sm:items-end">
           <div>
             <div className="font-mono text-[10px] uppercase tracking-widest text-[#3B82F6]">
-              ANTIGRAVITY.md Specification
+              Project Specification
             </div>
             <h1 className="mt-1 text-lg font-semibold text-[#E5E7EB]">
               Development Roadmap &amp; Architecture
