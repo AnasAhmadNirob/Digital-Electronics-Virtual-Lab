@@ -160,7 +160,7 @@ export function getComponentGeometry(definition: ComponentDefinition): Component
   // Pure input bank (LED Array, 7-Seg, Logic Analyzer, Scope) -> pins on left
   if (outputs.length === 0) {
     const height = Math.max(60, (inputs.length + 1) * 20);
-    const width = definition.type === "output-7seg" ? 80 : 100;
+    const width = definition.type === "output-7seg" ? 140 : 100;
     const anchors: PinAnchor[] = inputs.map((p, idx) => ({
       number: p.number,
       offset: { x: -width / 2, y: -((inputs.length - 1) * 20) / 2 + idx * 20 },

@@ -265,4 +265,54 @@ describe("DEVL Milestone 1 Dashboard", () => {
     expect(svg.querySelector(`[data-breadboard-offboard="${vcc.id}"]`)).not.toBeNull();
     expect(svg.querySelector(`[data-offboard-pin="PIN:${vcc.id}:${vcc.pins[0].id}"]`)).not.toBeNull();
   });
+
+  it("renders a live glowing Seven-Segment Display in both Schematic and Breadboard modes", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Place Seven-Segment Display" }));
+    const seg = useCircuitStore.getState().project.components[0];
+    const inspector = screen.getByRole("complementary", { name: "Properties inspector" });
+    expect(within(inspector).getByText("Seven-Segment Display")).toBeInTheDocument();
+    expect(within(inspector).getByRole("button", { name: "Common Cathode" })).toBeInTheDocument();
+    expect(within(inspector).getByRole("button", { name: "Common Anode" })).toBeInTheDocument();
+
+    // Wire VCC -> a, b, c to display "7"
+    fireEvent.click(screen.getByRole("button", { name: "Place VCC Terminal" }));
+    const vcc = useCircuitStore.getState().project.components[1];
+    act(() => {
+      for (const name of ["a", "b", "c"]) {
+        const pin = seg.pins.find((p) => p.name === name);
+        if (pin) {
+          useCircuitStore.getState().addWire(
+            { componentId: vcc.id, pinId: vcc.pins[0].id },
+            { componentId: seg.id, pinId: pin.id },
+          );
+        }
+      }
+      const p = useCircuitStore.getState().project;
+      useSimulationStore.getState().runSimulation({
+        components: p.components,
+        wires: p.wires,
+        nets: p.nets,
+        breadboard: p.breadboard,
+      });
+    });
+
+    // Re-select 7-segment display and verify decoded digit = 7
+    act(() => {
+      useUiStore.getState().selectComponents([seg.id], false);
+    });
+    expect(within(inspector).getByText("Digit: 7")).toBeInTheDocument();
+
+    // Toggle to Common Anode -> active-low inverts segment illumination cleanly
+    fireEvent.click(within(inspector).getByRole("button", { name: "Common Anode" }));
+    expect(useCircuitStore.getState().project.components[0].properties.common).toBe("anode");
+
+    // Verify Breadboard mode docks 7-segment beside the board with all 8 labeled jacks
+    fireEvent.click(screen.getByRole("button", { name: "Breadboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Auto-place unplaced components" }));
+    const bbSvg = screen.getByTestId("breadboard-svg");
+    const bbCard = bbSvg.querySelector(`[data-breadboard-offboard="${seg.id}"]`);
+    expect(bbCard).not.toBeNull();
+    expect(bbCard?.querySelectorAll("[data-offboard-pin]").length).toBe(8);
+  });
 });

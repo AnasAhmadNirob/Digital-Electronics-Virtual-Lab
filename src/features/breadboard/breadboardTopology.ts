@@ -486,7 +486,9 @@ export function findAvailableBenchSlot(
       ? -150
       : component.type === "power-gnd"
         ? -80
-        : -140;
+        : component.type === "output-7seg"
+          ? 0
+          : -140;
   const rowStep = 74;
   const colStep = 138;
 

@@ -32,6 +32,7 @@ import {
   formatPinRef,
 } from "../../features/workspace/netModel";
 import { loadStarterAndGate, loadStarterFlipFlop } from "../../features/workspace/starterLabs";
+import { evaluateSevenSegment, SEVEN_SEG_NAMES } from "../../features/workspace/sevenSegment";
 import { IcInspectorPanel } from "./IcInspectorPanel";
 import { VALID_GRID_SIZES } from "../../services/projectJson";
 import { useCircuitStore } from "../../store/circuitStore";
@@ -600,6 +601,87 @@ function SelectedComponentView({ component }: { component: CircuitComponent }) {
           )}
         </section>
       )}
+
+      {/* Dedicated Seven-Segment Display Controls & Live Readout */}
+      {component.type === "output-7seg" && (() => {
+        const eval7 = evaluateSevenSegment(component, simResult?.pinValues);
+        const ledSwatches = [
+          { label: "Red", value: "#F43F5E" },
+          { label: "Green", value: "#10B981" },
+          { label: "Amber", value: "#F59E0B" },
+          { label: "Cyan", value: "#38BDF8" },
+        ];
+        return (
+          <section className="space-y-2 border-t border-[#1E2937] pt-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Seven-Segment Display
+              </h3>
+              <Badge variant={eval7.litCount > 0 ? "success" : "neutral"}>
+                {eval7.decodedChar !== null ? `Digit: ${eval7.decodedChar}` : `${eval7.litCount}/8 lit`}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(["cathode", "anode"] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  variant={eval7.common === mode ? "default" : "outline"}
+                  size="xs"
+                  active={eval7.common === mode}
+                  onClick={() => updateComponentProperty(component.id, "common", mode)}
+                >
+                  {mode === "cathode" ? "Common Cathode" : "Common Anode"}
+                </Button>
+              ))}
+            </div>
+            <div className="text-[10px] text-[#94A3B8]">
+              {eval7.common === "cathode"
+                ? "Active HIGH — drive a–g or dp to 1 to illuminate."
+                : "Active LOW — drive a–g or dp to 0 to illuminate."}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] text-[#64748B]">LED Color:</span>
+              {ledSwatches.map((swatch) => (
+                <button
+                  key={swatch.value}
+                  type="button"
+                  title={swatch.label}
+                  aria-label={`Set 7-segment color to ${swatch.label}`}
+                  onClick={() => updateComponentProperty(component.id, "color", swatch.value)}
+                  className={cn(
+                    "h-4 w-4 rounded-full border",
+                    eval7.color === swatch.value
+                      ? "border-[#E5E7EB] ring-1 ring-[#38BDF8]"
+                      : "border-[#263342]",
+                  )}
+                  style={{ backgroundColor: swatch.value }}
+                />
+              ))}
+            </div>
+            <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+              {SEVEN_SEG_NAMES.map((segName) => {
+                const seg = eval7.segments[segName];
+                return (
+                  <div
+                    key={segName}
+                    className={cn(
+                      "flex items-center justify-between rounded-[3px] border px-1.5 py-0.5",
+                      seg.lit
+                        ? "border-[#10B981]/50 bg-[#10B981]/15 text-[#E5E7EB]"
+                        : seg.isUnknown
+                          ? "border-[#F59E0B]/40 bg-[#F59E0B]/10 text-[#FBBF24]"
+                          : "border-[#263342] bg-[#0B0F14] text-[#94A3B8]",
+                    )}
+                  >
+                    <span className="uppercase">{segName}</span>
+                    <span className="font-bold">{String(seg.value)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Rotation Controls */}
       <section className="space-y-1.5">

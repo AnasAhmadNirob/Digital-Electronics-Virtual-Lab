@@ -105,3 +105,45 @@ export function loadStarterFlipFlop(): void {
   });
   sim.appendLog("info", "STARTER", "Loaded SN7474N D Flip-Flop demo — toggle D and click Pulse CLK!");
 }
+
+/** Place and start a Seven-Segment Display demo showing digit "7" with toggleable segments. */
+export function loadStarterSevenSeg(): void {
+  const circuit = useCircuitStore.getState();
+  if (circuit.project.mode !== "schematic") circuit.setEditorMode("schematic");
+
+  const vcc = circuit.addComponent("power-vcc", { x: -200, y: -120 });
+  const swD = circuit.addComponent("input-toggle", { x: -220, y: -20 });
+  const swE = circuit.addComponent("input-toggle", { x: -220, y: 20 });
+  const swF = circuit.addComponent("input-toggle", { x: -220, y: 60 });
+  const swG = circuit.addComponent("input-toggle", { x: -220, y: 100 });
+  const seg = circuit.addComponent("output-7seg", { x: 60, y: 0 });
+  if (!vcc || !swD || !swE || !swF || !swG || !seg) return;
+
+  const pinByName = (name: string) => seg.pins.find((p) => p.name === name);
+  const pa = pinByName("a");
+  const pb = pinByName("b");
+  const pc = pinByName("c");
+  const pd = pinByName("d");
+  const pe = pinByName("e");
+  const pf = pinByName("f");
+  const pg = pinByName("g");
+  if (!pa || !pb || !pc || !pd || !pe || !pf || !pg) return;
+
+  circuit.addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: seg.id, pinId: pa.id }, [{ x: -60, y: -100 }]);
+  circuit.addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: seg.id, pinId: pb.id }, [{ x: -80, y: -100 }]);
+  circuit.addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: seg.id, pinId: pc.id }, [{ x: -100, y: -100 }]);
+  circuit.addWire({ componentId: swD.id, pinId: swD.pins[0].id }, { componentId: seg.id, pinId: pd.id });
+  circuit.addWire({ componentId: swE.id, pinId: swE.pins[0].id }, { componentId: seg.id, pinId: pe.id });
+  circuit.addWire({ componentId: swF.id, pinId: swF.pins[0].id }, { componentId: seg.id, pinId: pf.id });
+  circuit.addWire({ componentId: swG.id, pinId: swG.pins[0].id }, { componentId: seg.id, pinId: pg.id });
+
+  const latest = useCircuitStore.getState().project;
+  const sim = useSimulationStore.getState();
+  sim.runSimulation({
+    components: latest.components,
+    wires: latest.wires,
+    nets: latest.nets,
+    breadboard: latest.breadboard,
+  });
+  sim.appendLog("info", "STARTER", "Loaded 7-Segment Display (shows 7) — toggle d, e, f, g switches to form 0, 3, 8, 9!");
+}

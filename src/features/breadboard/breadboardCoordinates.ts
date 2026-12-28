@@ -60,6 +60,9 @@ export function getOffBoardCardSize(component: CircuitComponent): { width: numbe
   if (component.type === "input-toggle" || component.type === "input-push") {
     return { width: 112, height: 54 };
   }
+  if (component.type === "output-7seg") {
+    return { width: 132, height: 176 };
+  }
   if (component.type.startsWith("output-")) {
     return { width: 108, height: component.pins.length > 1 ? 58 : 48 };
   }
@@ -85,10 +88,12 @@ export function getOffBoardPinOffset(
     return { x: orientation === 0 ? width / 2 + 8 : -(width / 2 + 8), y: 0 };
   }
 
-  // Output LED (2 pins): both jacks neatly stacked on the inward edge facing the board.
-  if (count === 2 && component.type.startsWith("output-")) {
+  // Output modules (LED 2-pin, 7-Segment 8-pin): all jacks stacked on the inward edge facing the board.
+  if (component.type === "output-7seg" || (count === 2 && component.type.startsWith("output-"))) {
     const x = orientation === 0 ? -(width / 2 + 8) : width / 2 + 8;
-    return { x, y: idx === 0 ? -12 : 12 };
+    const step = count === 2 ? 24 : 18;
+    const yStart = -((count - 1) * step) / 2;
+    return { x, y: yStart + idx * step };
   }
 
   // General multi-pin component: left half on one side, right half on the other.

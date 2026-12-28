@@ -9,7 +9,11 @@ import {
   Spline,
   X,
 } from "lucide-react";
-import { loadStarterAndGate, loadStarterFlipFlop } from "../../features/workspace/starterLabs";
+import {
+  loadStarterAndGate,
+  loadStarterFlipFlop,
+  loadStarterSevenSeg,
+} from "../../features/workspace/starterLabs";
 import type { AppRoute } from "../../store/uiStore";
 import { Button } from "./Button";
 import { cn } from "../../utils/cn";
@@ -69,10 +73,11 @@ export function UserGuideDialog({ open, onClose, onNavigate }: UserGuideDialogPr
 
   if (!open) return null;
 
-  const launchStarter = (kind: "and" | "ff") => {
+  const launchStarter = (kind: "and" | "ff" | "7seg") => {
     onNavigate("workbench");
     if (kind === "and") loadStarterAndGate();
-    else loadStarterFlipFlop();
+    else if (kind === "ff") loadStarterFlipFlop();
+    else loadStarterSevenSeg();
     onClose();
   };
 
@@ -222,6 +227,10 @@ export function UserGuideDialog({ open, onClose, onNavigate }: UserGuideDialogPr
                   <Button variant="outline" size="xs" onClick={() => launchStarter("ff")}>
                     <CircuitBoard className="h-3 w-3" />
                     Try SN7474 D Flip-Flop
+                  </Button>
+                  <Button variant="outline" size="xs" onClick={() => launchStarter("7seg")}>
+                    <Activity className="h-3 w-3" />
+                    Try 7-Segment Display
                   </Button>
                 </div>
               </div>

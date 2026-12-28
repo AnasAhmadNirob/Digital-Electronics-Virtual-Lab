@@ -9,6 +9,8 @@ import { getComponentDefinition } from "../components/ComponentRegistry";
 import { getIcDefinition } from "../ics";
 import { computeBreadboardStripNets } from "../workspace/netModel";
 import { screenToWorld } from "../workspace/geometry";
+import { evaluateSevenSegment } from "../workspace/sevenSegment";
+import { SevenSegmentGraphic } from "../workspace/SevenSegmentGraphic";
 import {
   buildBreadboardTopology,
   coordToNearestHole,
@@ -613,7 +615,9 @@ export function BreadboardCanvas({
     const isManualPulse = comp.type === "input-manual-clock";
     const isClockGen = comp.type === "input-clock";
     const isLed = comp.type.startsWith("output-led");
+    const isSevenSeg = comp.type === "output-7seg";
     const isProbe = comp.type === "output-probe";
+    const sevenSegEval = isSevenSeg ? evaluateSevenSegment(comp, simResult?.pinValues) : null;
     const ledState = simResult?.ledStates[comp.id];
     const probeVal = simResult?.probeValues[comp.id];
     const swVal: LogicValue =
@@ -627,6 +631,10 @@ export function BreadboardCanvas({
         ? "#38BDF8"
         : isSwitch || isClockGen || isManualPulse
           ? "#38BDF8"
+          : isSevenSeg && sevenSegEval
+            ? sevenSegEval.litCount > 0
+              ? sevenSegEval.color
+              : "#A78BFA"
           : isLed
             ? ledState?.status === "on"
               ? LED_ON_COLORS[comp.type] ?? "#22C55E"
@@ -834,6 +842,24 @@ export function BreadboardCanvas({
             </g>
           )}
 
+          {isSevenSeg && sevenSegEval && (
+            <g pointerEvents="none">
+              <text
+                x={14}
+                y={-height / 2 + 27}
+                textAnchor="middle"
+                fill="#94A3B8"
+                fontSize="7.5"
+                fontFamily="ui-monospace, monospace"
+                fontWeight="700"
+              >
+                {sevenSegEval.common === "anode" ? "Common Anode" : "Common Cathode"}
+                {sevenSegEval.decodedChar !== null ? ` · ${sevenSegEval.decodedChar}` : ""}
+              </text>
+              <SevenSegmentGraphic evaluation={sevenSegEval} cx={12} cy={14} scale={1.12} />
+            </g>
+          )}
+
           {isProbe && (
             <g pointerEvents="none">
               <rect
@@ -860,7 +886,7 @@ export function BreadboardCanvas({
             </g>
           )}
 
-          {!isVcc && !isGnd && !isSwitch && !isManualPulse && !isClockGen && !isLed && !isProbe && (
+          {!isVcc && !isGnd && !isSwitch && !isManualPulse && !isClockGen && !isLed && !isSevenSeg && !isProbe && (
             <text x={0} y={10} textAnchor="middle" fill="#94A3B8" fontSize="8.5" fontFamily="ui-monospace, monospace" pointerEvents="none">
               {def?.packageType === "DIP-14" || def?.packageType === "DIP-16"
                 ? `${def.packageType} (bench)`

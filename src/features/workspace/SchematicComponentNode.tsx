@@ -16,6 +16,8 @@ import {
 } from "./componentLayout";
 import { rotateOffset } from "./geometry";
 import { pinKey, samePin } from "./netModel";
+import { evaluateSevenSegment } from "./sevenSegment";
+import { SevenSegmentGraphic } from "./SevenSegmentGraphic";
 
 const PIN_DIR_COLOR: Record<PinDirection, string> = {
   input: "#3B82F6",
@@ -421,6 +423,89 @@ function SchematicBody({
               {statusBadge.text}
             </text>
           )}
+        </g>
+      );
+    }
+
+    case "output-7seg": {
+      const bodyHalfW = hw - 14;
+      const bodyHalfH = hh - 8;
+      const eval7 = evaluateSevenSegment(component, pinValues);
+      return (
+        <g>
+          <rect
+            x={-bodyHalfW}
+            y={-bodyHalfH}
+            width={bodyHalfW * 2}
+            height={bodyHalfH * 2}
+            rx="5"
+            fill={fill}
+            stroke={eval7.litCount > 0 && !selected ? eval7.color : stroke}
+            strokeWidth="1.8"
+          />
+          <text
+            x={14}
+            y={-bodyHalfH + 14}
+            textAnchor="middle"
+            fill="#94A3B8"
+            fontSize="8"
+            fontFamily="ui-monospace, monospace"
+            fontWeight="700"
+          >
+            {eval7.common === "anode" ? "7SEG · CA" : "7SEG · CC"}
+            {eval7.decodedChar !== null ? ` (${eval7.decodedChar})` : ""}
+          </text>
+          <SevenSegmentGraphic evaluation={eval7} cx={13} cy={8} scale={1.08} />
+          {geo.pins.map((anchor) => {
+            const pinDef = definition.pinDefinitions.find((p) => p.number === anchor.number);
+            if (!pinDef) return null;
+            const compPin = component.pins.find((p) => p.number === anchor.number);
+            const isConnected = compPin
+              ? (connectedPinKeys?.has(pinKey({ componentId: component.id, pinId: compPin.id })) ?? false)
+              : false;
+            const simVal =
+              compPin && pinValues
+                ? pinValues[pinKey({ componentId: component.id, pinId: compPin.id })]
+                : undefined;
+            const active = simVal === (eval7.common === "anode" ? 0 : 1);
+            return (
+              <g key={anchor.number}>
+                <line
+                  x1={anchor.offset.x}
+                  y1={anchor.offset.y}
+                  x2={-bodyHalfW}
+                  y2={anchor.offset.y}
+                  stroke={active ? eval7.color : isConnected ? "#CBD5E1" : "#64748B"}
+                  strokeWidth={active ? "2" : isConnected ? "1.6" : "1.2"}
+                />
+                <text
+                  x={-bodyHalfW + 5}
+                  y={anchor.offset.y + 3}
+                  textAnchor="start"
+                  fill={active ? eval7.color : "#E2E8F0"}
+                  fontSize="8.5"
+                  fontFamily="ui-monospace, monospace"
+                  fontWeight={active ? "700" : "600"}
+                >
+                  {pinDef.name}
+                </text>
+                {simVal !== undefined && (
+                  <text
+                    x={anchor.offset.x - 10}
+                    y={anchor.offset.y + 3}
+                    textAnchor="middle"
+                    fill={LOGIC_COLOR[simVal]}
+                    fontSize="7.5"
+                    fontFamily="ui-monospace, monospace"
+                    fontWeight="700"
+                    pointerEvents="none"
+                  >
+                    {String(simVal)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
         </g>
       );
     }
