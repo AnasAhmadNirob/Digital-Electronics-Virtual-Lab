@@ -276,11 +276,15 @@ function parseBreadboardLayout(raw: unknown): BreadboardLayoutState {
         ALL_TERMINAL_ROWS.includes(item.anchorRow as BreadboardTerminalRow)
           ? (item.anchorRow as BreadboardTerminalRow)
           : undefined;
+      const kind = item.kind === "offboard" ? "offboard" : item.kind === "onboard" ? "onboard" : undefined;
+      const position = isPosition(item.position) ? { x: item.position.x, y: item.position.y } : undefined;
       placements[key] = {
         componentId: item.componentId,
+        ...(kind ? { kind } : {}),
         anchorCol: Math.floor(item.anchorCol),
         ...(row ? { anchorRow: row } : {}),
         orientation: item.orientation === 180 ? 180 : 0,
+        ...(position ? { position } : {}),
         pinHoles,
       };
     }

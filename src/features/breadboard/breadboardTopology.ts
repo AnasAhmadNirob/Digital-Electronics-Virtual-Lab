@@ -1,7 +1,13 @@
 import type { CircuitComponent, ComponentDefinition, ValidationIssue } from "../../types";
 import { getComponentDefinition } from "../components/ComponentRegistry";
 import { getIcDefinition } from "../ics";
-import { BREADBOARD_MARGIN_X, BREADBOARD_MARGIN_Y, BREADBOARD_PITCH } from "./breadboardCoordinates";
+import {
+  BREADBOARD_MARGIN_X,
+  BREADBOARD_MARGIN_Y,
+  BREADBOARD_PITCH,
+  getOffBoardCardSize,
+} from "./breadboardCoordinates";
+import type { Position } from "../../types";
 import type {
   BreadboardComponentPlacement,
   BreadboardConfig,
@@ -436,6 +442,76 @@ export function findAvailablePlacement(
   return null;
 }
 
+/** Return true when a world coordinate lies inside (or tightly along) the breadboard chassis. */
+export function isPointInsideBreadboard(
+  topology: BreadboardTopology,
+  point: Position,
+  padding = 0,
+): boolean {
+  const halfW = topology.bounds.width / 2 + padding;
+  const halfH = topology.bounds.height / 2 + padding;
+  return (
+    point.x >= -halfW &&
+    point.x <= halfW &&
+    point.y >= -halfH &&
+    point.y <= halfH
+  );
+}
+
+/**
+ * Pick a neat, non-overlapping benchtop slot beside the breadboard:
+ * - Power supplies, inputs, and clocks sit neatly on the LEFT side (jack facing right).
+ * - Outputs (LEDs, probes) sit neatly on the RIGHT side (jack facing left).
+ */
+export function findAvailableBenchSlot(
+  topology: BreadboardTopology,
+  component: CircuitComponent,
+  existingPlacements: Readonly<Record<string, BreadboardComponentPlacement>>,
+): { position: Position; orientation: 0 | 180 } {
+  const isRightSide = component.type.startsWith("output-");
+  const card = getOffBoardCardSize(component);
+  const gap = 36;
+  const colX = isRightSide
+    ? Math.round(topology.bounds.width / 2 + gap + card.width / 2)
+    : -Math.round(topology.bounds.width / 2 + gap + card.width / 2);
+
+  const takenBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const p of Object.values(existingPlacements)) {
+    if (p.kind !== "offboard" || !p.position) continue;
+    takenBoxes.push({ x: p.position.x, y: p.position.y, w: 124, h: 64 });
+  }
+
+  const startY =
+    component.type === "power-vcc"
+      ? -150
+      : component.type === "power-gnd"
+        ? -80
+        : -140;
+  const rowStep = 74;
+  const colStep = 138;
+
+  for (let lane = 0; lane < 4; lane++) {
+    const x = isRightSide ? colX + lane * colStep : colX - lane * colStep;
+    for (let slot = 0; slot < 8; slot++) {
+      const y = startY + slot * rowStep;
+      const overlaps = takenBoxes.some(
+        (b) => Math.abs(b.x - x) < (b.w + card.width) / 2 && Math.abs(b.y - y) < (b.h + card.height) / 2,
+      );
+      if (!overlaps) {
+        return {
+          position: { x: Math.round(x / 20) * 20, y: Math.round(y / 20) * 20 },
+          orientation: component.type.startsWith("output-") && component.pins.length === 1 ? 180 : 0,
+        };
+      }
+    }
+  }
+
+  return {
+    position: { x: Math.round(colX / 20) * 20, y: 0 },
+    orientation: component.type.startsWith("output-") && component.pins.length === 1 ? 180 : 0,
+  };
+}
+
 /** Validate physical placements (no duplicate occupied holes, valid hole IDs). */
 export function validateBreadboardPlacements(
   topology: BreadboardTopology,
@@ -447,6 +523,7 @@ export function validateBreadboardPlacements(
   const compById = new Map(components.map((c) => [c.id, c]));
 
   for (const [compId, placement] of Object.entries(placements)) {
+    if (placement.kind === "offboard") continue;
     const comp = compById.get(compId);
     if (!comp) continue;
 

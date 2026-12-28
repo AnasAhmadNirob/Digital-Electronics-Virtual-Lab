@@ -13,7 +13,10 @@ import type {
 import {
   buildBreadboardTopology,
   computeComponentPlacement,
+  findAvailableBenchSlot,
   findAvailablePlacement,
+  isBenchtopPreferredType,
+  parsePinEndpointId,
   type BreadboardComponentPlacement,
   type BreadboardConfig,
   type BreadboardJumper,
@@ -49,6 +52,7 @@ function cloneBreadboard(bb: BreadboardLayoutState): BreadboardLayoutState {
   for (const [k, v] of Object.entries(bb.placements)) {
     placements[k] = {
       ...v,
+      ...(v.position ? { position: { ...v.position } } : {}),
       pinHoles: { ...v.pinHoles },
     };
   }
@@ -196,6 +200,17 @@ interface CircuitStoreState {
     definitionType: string,
     anchorHoleId: string,
   ) => { ok: boolean; component?: CircuitComponent; error?: string };
+  placeComponentOffBoard: (
+    componentId: string,
+    position: Position,
+    orientation?: 0 | 180,
+  ) => { ok: boolean; error?: string };
+  addAndPlaceOffBoard: (
+    definitionType: string,
+    position: Position,
+    orientation?: 0 | 180,
+  ) => { ok: boolean; component?: CircuitComponent; error?: string };
+  moveOffBoardLive: (componentId: string, position: Position) => void;
   rotateBreadboardPlacement: (componentId: string) => { ok: boolean; error?: string };
   removeComponentFromBreadboard: (componentId: string) => boolean;
   autoPlaceUnplacedOnBreadboard: () => number;
@@ -606,8 +621,16 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     for (const [k, v] of Object.entries(project.breadboard.placements)) {
       if (!compSet.has(k)) nextPlacements[k] = v;
     }
+    const nextJumpers = project.breadboard.jumpers.filter((j) => {
+      const fromPin = parsePinEndpointId(j.fromHoleId);
+      const toPin = parsePinEndpointId(j.toHoleId);
+      if (fromPin && compSet.has(fromPin.componentId)) return false;
+      if (toPin && compSet.has(toPin.componentId)) return false;
+      return true;
+    });
     const nextBreadboard: BreadboardLayoutState = {
       ...project.breadboard,
+      jumpers: nextJumpers,
       placements: nextPlacements,
     };
 
@@ -683,8 +706,18 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     if (!attempt.ok) return { ok: false, error: attempt.reason };
 
     const prev = takeProjectSnapshot(project);
+    // Moving an off-board module into physical holes clears any stale PIN: lead jumpers for it.
+    const nextJumpers =
+      project.breadboard.placements[componentId]?.kind === "offboard"
+        ? project.breadboard.jumpers.filter((j) => {
+            const fromPin = parsePinEndpointId(j.fromHoleId);
+            const toPin = parsePinEndpointId(j.toHoleId);
+            return fromPin?.componentId !== componentId && toPin?.componentId !== componentId;
+          })
+        : project.breadboard.jumpers;
     const nextBreadboard: BreadboardLayoutState = {
       ...project.breadboard,
+      jumpers: nextJumpers,
       placements: {
         ...project.breadboard.placements,
         [componentId]: attempt.placement,
@@ -765,11 +798,145 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     return { ok: true, component: instance };
   },
 
+  placeComponentOffBoard: (componentId, position, orientation) => {
+    const { project, past } = get();
+    const comp = project.components.find((c) => c.id === componentId);
+    if (!comp) return { ok: false, error: "Component not found." };
+
+    const existing = project.breadboard.placements[componentId];
+    const nextOrientation: 0 | 180 =
+      orientation ??
+      existing?.orientation ??
+      (comp.type.startsWith("output-") && comp.pins.length === 1 ? 180 : 0);
+    const snappedPos = { x: Math.round(position.x / 20) * 20, y: Math.round(position.y / 20) * 20 };
+
+    const prev = takeProjectSnapshot(project);
+    const nextBreadboard: BreadboardLayoutState = {
+      ...project.breadboard,
+      placements: {
+        ...project.breadboard.placements,
+        [componentId]: {
+          componentId,
+          kind: "offboard",
+          anchorCol: 0,
+          orientation: nextOrientation,
+          position: snappedPos,
+          pinHoles: {},
+        },
+      },
+    };
+    const connectivity = rebuildNets(
+      project.components,
+      project.wires,
+      project.nets,
+      nextBreadboard,
+    );
+    set({
+      project: {
+        ...project,
+        components: connectivity.components,
+        wires: connectivity.wires,
+        nets: connectivity.nets,
+        breadboard: nextBreadboard,
+      },
+      isDirty: true,
+      past: [...past.slice(-(MAX_HISTORY - 1)), prev],
+      future: [],
+    });
+    return { ok: true };
+  },
+
+  addAndPlaceOffBoard: (definitionType, position, orientation) => {
+    const definition = getComponentDefinition(definitionType);
+    if (!definition) return { ok: false, error: `Unknown component type "${definitionType}".` };
+
+    const { project, past } = get();
+    const offset = (project.components.length % 6) * 20;
+    const instance = createComponentInstance(
+      definition,
+      { x: offset, y: offset },
+      project.components,
+    );
+    const nextOrientation: 0 | 180 =
+      orientation ??
+      (definition.type.startsWith("output-") && instance.pins.length === 1 ? 180 : 0);
+    const snappedPos = { x: Math.round(position.x / 20) * 20, y: Math.round(position.y / 20) * 20 };
+
+    const prev = takeProjectSnapshot(project);
+    const nextComponents = [...project.components, instance];
+    const nextBreadboard: BreadboardLayoutState = {
+      ...project.breadboard,
+      placements: {
+        ...project.breadboard.placements,
+        [instance.id]: {
+          componentId: instance.id,
+          kind: "offboard",
+          anchorCol: 0,
+          orientation: nextOrientation,
+          position: snappedPos,
+          pinHoles: {},
+        },
+      },
+    };
+    const connectivity = rebuildNets(
+      nextComponents,
+      project.wires,
+      project.nets,
+      nextBreadboard,
+    );
+    set({
+      project: {
+        ...project,
+        components: connectivity.components,
+        wires: connectivity.wires,
+        nets: connectivity.nets,
+        breadboard: nextBreadboard,
+      },
+      isDirty: true,
+      past: [...past.slice(-(MAX_HISTORY - 1)), prev],
+      future: [],
+    });
+    return { ok: true, component: instance };
+  },
+
+  moveOffBoardLive: (componentId, position) => {
+    const { project } = get();
+    const current = project.breadboard.placements[componentId];
+    if (!current || current.kind !== "offboard") return;
+    const snappedPos = { x: Math.round(position.x), y: Math.round(position.y) };
+    if (
+      current.position &&
+      current.position.x === snappedPos.x &&
+      current.position.y === snappedPos.y
+    ) {
+      return;
+    }
+    set({
+      project: {
+        ...project,
+        breadboard: {
+          ...project.breadboard,
+          placements: {
+            ...project.breadboard.placements,
+            [componentId]: {
+              ...current,
+              position: snappedPos,
+            },
+          },
+        },
+      },
+      isDirty: true,
+    });
+  },
+
   rotateBreadboardPlacement: (componentId) => {
     const { project } = get();
     const current = project.breadboard.placements[componentId];
     if (!current) return { ok: false, error: "Component is not placed on the breadboard." };
     const nextOrientation: 0 | 180 = current.orientation === 0 ? 180 : 0;
+    if (current.kind === "offboard" && current.position) {
+      return get().placeComponentOffBoard(componentId, current.position, nextOrientation);
+    }
     const anchorHoleId =
       current.anchorRow !== undefined
         ? `T-${current.anchorCol}-${current.anchorRow}`
@@ -818,6 +985,19 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
 
     for (const comp of project.components) {
       if (placements[comp.id]) continue;
+      if (isBenchtopPreferredType(comp.type)) {
+        const slot = findAvailableBenchSlot(topology, comp, placements);
+        placements[comp.id] = {
+          componentId: comp.id,
+          kind: "offboard",
+          anchorCol: 0,
+          orientation: slot.orientation,
+          position: slot.position,
+          pinHoles: {},
+        };
+        placedCount += 1;
+        continue;
+      }
       const found = findAvailablePlacement(topology, comp, placements);
       if (found) {
         placements[comp.id] = found;
@@ -855,12 +1035,19 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
 
   addBreadboardJumper: (fromHoleId, toHoleId, color = "#3B82F6") => {
     if (fromHoleId === toHoleId) {
-      return { ok: false, error: "Cannot connect a breadboard hole to itself." };
+      return { ok: false, error: "Cannot connect an endpoint to itself." };
     }
     const { project, past } = get();
     const topology = buildBreadboardTopology(project.breadboard.config);
-    if (!topology.holeById.has(fromHoleId) || !topology.holeById.has(toHoleId)) {
-      return { ok: false, error: "Invalid breadboard hole ID." };
+    const isValidEndpoint = (endpointId: string): boolean => {
+      if (topology.holeById.has(endpointId)) return true;
+      const parsed = parsePinEndpointId(endpointId);
+      if (!parsed) return false;
+      const comp = project.components.find((c) => c.id === parsed.componentId);
+      return Boolean(comp?.pins.some((p) => p.id === parsed.pinId));
+    };
+    if (!isValidEndpoint(fromHoleId) || !isValidEndpoint(toHoleId)) {
+      return { ok: false, error: "Invalid breadboard hole or component pin endpoint." };
     }
     const exists = project.breadboard.jumpers.some(
       (j) =>

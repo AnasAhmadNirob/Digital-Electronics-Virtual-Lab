@@ -9,7 +9,9 @@ import {
 } from "lucide-react";
 import {
   buildBreadboardTopology,
+  findAvailableBenchSlot,
   findAvailablePlacement,
+  isBenchtopPreferredType,
   makeTerminalHoleId,
 } from "../../features/breadboard";
 import { createComponentInstance } from "../../features/components/ComponentFactory";
@@ -58,6 +60,7 @@ export function ComponentLibrary({ onItemSelected }: ComponentLibraryProps) {
   const project = useCircuitStore((s) => s.project);
   const addComponent = useCircuitStore((s) => s.addComponent);
   const addAndPlaceOnBreadboard = useCircuitStore((s) => s.addAndPlaceOnBreadboard);
+  const addAndPlaceOffBoard = useCircuitStore((s) => s.addAndPlaceOffBoard);
   const appendLog = useSimulationStore((s) => s.appendLog);
 
   const filtered = useMemo(() => searchComponentDefinitions(search), [search]);
@@ -82,6 +85,22 @@ export function ComponentLibrary({ onItemSelected }: ComponentLibraryProps) {
       if (!def) return;
       const topology = buildBreadboardTopology(project.breadboard.config);
       const dummy = createComponentInstance(def, { x: 0, y: 0 }, project.components);
+      // Place power supplies, inputs, clocks, and outputs neatly beside the breadboard!
+      if (isBenchtopPreferredType(type)) {
+        const slot = findAvailableBenchSlot(topology, dummy, project.breadboard.placements);
+        const res = addAndPlaceOffBoard(type, slot.position, slot.orientation);
+        if (!res.ok || !res.component) {
+          appendLog("warn", "BREADBOARD", res.error ?? "Failed to place benchtop component.");
+          return;
+        }
+        selectComponents([res.component.id], false);
+        appendLog(
+          "info",
+          "BREADBOARD",
+          `Placed ${res.component.name} beside the breadboard. Click its terminal jack to wire a jumper.`,
+        );
+        return;
+      }
       const slot = findAvailablePlacement(topology, dummy, project.breadboard.placements);
       if (!slot) {
         appendLog("warn", "BREADBOARD", `No free breadboard space available for ${def.name}.`);

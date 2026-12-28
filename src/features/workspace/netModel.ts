@@ -1,5 +1,6 @@
 import type { CircuitComponent, Net, PinReference, Wire } from "../../types";
 import type { BreadboardLayoutState, BreadboardTopology } from "../breadboard/breadboardTypes";
+import { parsePinEndpointId } from "../breadboard/breadboardCoordinates";
 import { buildBreadboardTopology } from "../breadboard/breadboardTopology";
 import { createId } from "../../utils/id";
 
@@ -136,13 +137,25 @@ export function rebuildNets(
     const topology = buildBreadboardTopology(breadboard.config);
 
     for (const jumper of breadboard.jumpers) {
-      const fromHole = topology.holeById.get(jumper.fromHoleId);
-      const toHole = topology.holeById.get(jumper.toHoleId);
-      if (!fromHole || !toHole) continue;
-      uf.union(`strip:${fromHole.stripId}`, `strip:${toHole.stripId}`);
+      const resolveGraphKey = (endpointId: string): { graphKey: string; pinKey?: string } | null => {
+        const parsed = parsePinEndpointId(endpointId);
+        if (parsed) {
+          const pk = `${parsed.componentId}:${parsed.pinId}`;
+          return pinMeta.has(pk) ? { graphKey: pk, pinKey: pk } : null;
+        }
+        const hole = topology.holeById.get(endpointId);
+        return hole ? { graphKey: `strip:${hole.stripId}` } : null;
+      };
+      const fromNode = resolveGraphKey(jumper.fromHoleId);
+      const toNode = resolveGraphKey(jumper.toHoleId);
+      if (!fromNode || !toNode) continue;
+      uf.union(fromNode.graphKey, toNode.graphKey);
+      if (fromNode.pinKey) touchedPinKeys.add(fromNode.pinKey);
+      if (toNode.pinKey) touchedPinKeys.add(toNode.pinKey);
     }
 
     for (const placement of Object.values(breadboard.placements)) {
+      if (placement.kind === "offboard") continue;
       const comp = components.find((c) => c.id === placement.componentId);
       if (!comp) continue;
       for (const [pinId, holeId] of Object.entries(placement.pinHoles)) {
@@ -311,16 +324,28 @@ export function computeBreadboardStripNets(
   breadboard: BreadboardLayoutState,
 ): Map<string, string> {
   const uf = new UnionFind();
+  const resolveGraphKey = (endpointId: string): string | null => {
+    const parsed = parsePinEndpointId(endpointId);
+    if (parsed) return `${parsed.componentId}:${parsed.pinId}`;
+    const hole = topology.holeById.get(endpointId);
+    return hole ? `strip:${hole.stripId}` : null;
+  };
   for (const jumper of breadboard.jumpers) {
-    const a = topology.holeById.get(jumper.fromHoleId);
-    const b = topology.holeById.get(jumper.toHoleId);
-    if (a && b) uf.union(`strip:${a.stripId}`, `strip:${b.stripId}`);
+    const aKey = resolveGraphKey(jumper.fromHoleId);
+    const bKey = resolveGraphKey(jumper.toHoleId);
+    if (aKey && bKey) uf.union(aKey, bKey);
   }
 
   const rootToNetId = new Map<string, string>();
-  for (const placement of Object.values(breadboard.placements)) {
-    const comp = components.find((c) => c.id === placement.componentId);
-    if (!comp) continue;
+  for (const comp of components) {
+    const placement = breadboard.placements[comp.id];
+    if (placement?.kind === "offboard") {
+      for (const pin of comp.pins) {
+        if (pin.netId) rootToNetId.set(uf.find(`${comp.id}:${pin.id}`), pin.netId);
+      }
+      continue;
+    }
+    if (!placement) continue;
     for (const [pinId, holeId] of Object.entries(placement.pinHoles)) {
       const hole = topology.holeById.get(holeId);
       const pin = comp.pins.find((p) => p.id === pinId);

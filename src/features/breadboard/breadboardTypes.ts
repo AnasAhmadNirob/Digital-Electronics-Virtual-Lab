@@ -61,13 +61,17 @@ export interface BreadboardJumper {
 
 export interface BreadboardComponentPlacement {
   componentId: string;
-  /** Anchor column (1-indexed). */
+  /** "onboard" (plugged into breadboard holes, default) or "offboard" (benchtop beside board). */
+  kind?: "onboard" | "offboard";
+  /** Anchor column (1-indexed for onboard, 0 for offboard). */
   anchorCol: number;
-  /** Anchor row for non-ravine components, or "e"/"f" reference for DIP packages. */
+  /** Anchor row for non-ravine onboard components, or "e"/"f" reference for DIP packages. */
   anchorRow?: BreadboardTerminalRow;
-  /** Orientation on the breadboard: 0 = notch left (standard), 180 = notch right. */
+  /** Orientation: 0 = notch left / jack right, 180 = notch right / jack left. */
   orientation: 0 | 180;
-  /** Explicit authoritative mapping from Pin.id -> occupied BreadboardHole.id. */
+  /** World-space center position when `kind === "offboard"`. */
+  position?: Position;
+  /** Explicit authoritative mapping from Pin.id -> occupied BreadboardHole.id (empty when offboard). */
   pinHoles: Record<string, string>;
 }
 

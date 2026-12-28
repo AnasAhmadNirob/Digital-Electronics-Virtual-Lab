@@ -316,7 +316,13 @@ export function UserGuideDialog({ open, onClose, onNavigate }: UserGuideDialogPr
                     <strong className="text-[#E5E7EB]">Auto-Place</strong> in Breadboard mode to drop unplaced parts safely onto valid holes.
                   </li>
                   <li>
-                    <strong className="text-[#E5E7EB]">Jumper wires:</strong> Click any hole to start a jumper and click another hole to connect. Click a placed jumper to delete it or change its color.
+                    <strong className="text-[#E5E7EB]">Power Supply &amp; Benchtop Modules:</strong> In Breadboard mode, drag a{" "}
+                    <strong className="text-[#E5E7EB]">+5V Supply, GND, Switch, Clock, LED, Probe</strong>, or any other part{" "}
+                    <strong className="text-[#E5E7EB]">beside the breadboard</strong> (or click <strong className="text-[#E5E7EB]">+</strong> to dock it neatly on the side). Click its circular{" "}
+                    <strong className="text-[#E5E7EB]">terminal jack</strong> and click any breadboard hole (such as the <strong className="text-[#F87171]">+</strong> / <strong className="text-[#60A5FA]">−</strong> rails) to run a jumper wire.
+                  </li>
+                  <li>
+                    <strong className="text-[#E5E7EB]">Jumper wires:</strong> Click any hole or module jack to start a jumper and click another hole or jack to connect. Click a placed jumper to delete it or change its color.
                   </li>
                 </ul>
               </div>

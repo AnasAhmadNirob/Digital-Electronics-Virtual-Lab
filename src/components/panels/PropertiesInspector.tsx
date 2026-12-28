@@ -11,11 +11,13 @@ import {
 import {
   buildBreadboardTopology,
   findAvailablePlacement,
+  formatBreadboardEndpoint,
   formatHoleLabel,
   getOccupiedHoleMap,
   HALF_SIZE_CONTINUOUS_CONFIG,
   HALF_SIZE_SPLIT_CONFIG,
   makeTerminalHoleId,
+  parsePinEndpointId,
   validateBreadboardPlacements,
   type BreadboardJumper,
 } from "../../features/breadboard";
@@ -1167,9 +1169,16 @@ function SelectedJumperView({ jumper }: { jumper: BreadboardJumper }) {
 
   const topology = buildBreadboardTopology(project.breadboard.config);
   const stripToNet = computeBreadboardStripNets(topology, project.components, project.breadboard);
-  const fromHole = topology.holeById.get(jumper.fromHoleId);
-  const toHole = topology.holeById.get(jumper.toHoleId);
-  const netId = fromHole ? stripToNet.get(fromHole.stripId) : undefined;
+  const resolveNetId = (endpointId: string): string | undefined => {
+    const parsed = parsePinEndpointId(endpointId);
+    if (parsed) {
+      const comp = project.components.find((c) => c.id === parsed.componentId);
+      return comp?.pins.find((p) => p.id === parsed.pinId)?.netId ?? undefined;
+    }
+    const hole = topology.holeById.get(endpointId);
+    return hole ? stripToNet.get(hole.stripId) : undefined;
+  };
+  const netId = resolveNetId(jumper.fromHoleId) ?? resolveNetId(jumper.toHoleId);
   const net = netId ? project.nets.find((n) => n.id === netId) : undefined;
   const netVal = net ? simResult?.netValues[net.id] : undefined;
   const isConflicted = net ? (simResult?.conflictedNetIds.includes(net.id) ?? false) : false;
@@ -1179,8 +1188,8 @@ function SelectedJumperView({ jumper }: { jumper: BreadboardJumper }) {
     setLabelDraft(jumper.label ?? "");
   }, [jumper.id, jumper.label]);
 
-  const fromLabel = fromHole ? formatHoleLabel(fromHole) : jumper.fromHoleId;
-  const toLabel = toHole ? formatHoleLabel(toHole) : jumper.toHoleId;
+  const fromLabel = formatBreadboardEndpoint(topology, project.components, jumper.fromHoleId);
+  const toLabel = formatBreadboardEndpoint(topology, project.components, jumper.toHoleId);
 
   return (
     <div className="space-y-3.5 p-3">
@@ -1550,8 +1559,9 @@ function WorkspacePropertiesView() {
           </Button>
         </div>
         <div className="rounded-[3px] border border-[#263342] bg-[#0B0F14] px-2.5 py-1.5 font-mono text-[10px] text-[#94A3B8]">
-          {Object.keys(project.breadboard.placements).length}/{project.components.length} placed ·{" "}
-          {project.breadboard.jumpers.length} jumpers · {project.nets.length} shared nets
+          {Object.values(project.breadboard.placements).filter((p) => p.kind !== "offboard").length} on-board ·{" "}
+          {Object.values(project.breadboard.placements).filter((p) => p.kind === "offboard").length} benchtop ·{" "}
+          {project.breadboard.jumpers.length} jumpers · {project.nets.length} nets
         </div>
         {bbIssues.length > 0 && (
           <div className="space-y-1">

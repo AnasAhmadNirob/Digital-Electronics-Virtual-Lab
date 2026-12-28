@@ -4,10 +4,12 @@ import {
   computeComponentPlacement,
   computeDipPinHoles,
   coordToNearestHole,
+  formatBreadboardEndpoint,
   formatHoleLabel,
   HALF_SIZE_CONTINUOUS_CONFIG,
   HALF_SIZE_SPLIT_CONFIG,
   holeToCoord,
+  makePinEndpointId,
   makeRailHoleId,
   makeTerminalHoleId,
   validateBreadboardPlacements,
@@ -496,5 +498,58 @@ describe("Equivalent simulation results between Schematic and Breadboard", () =>
     // Pop falling edge -> holds Q=1
     step = advanceOneEvent(snapshot, getComponentDefinition, inputs, rt);
     expect(step.result.probeValues[probeQ.component.id]).toBe(1);
+  });
+
+  it("places power supply, switch, and probe beside the breadboard and powers rails via jumpers", () => {
+    const store = useCircuitStore.getState();
+    store.newProject({ name: "Benchtop Supply", mode: "breadboard" });
+
+    // Place off-board benchtop modules beside the breadboard (zero breadboard holes occupied!)
+    const vcc = store.addAndPlaceOffBoard("power-vcc", { x: -460, y: -140 }, 0);
+    const probe = store.addAndPlaceOffBoard("output-probe", { x: 460, y: -140 }, 180);
+    expect(vcc.ok && probe.ok).toBe(true);
+    if (!vcc.component || !probe.component) return;
+
+    const proj0 = useCircuitStore.getState().project;
+    expect(proj0.breadboard.placements[vcc.component.id]?.kind).toBe("offboard");
+    expect(proj0.breadboard.placements[vcc.component.id]?.pinHoles).toEqual({});
+    expect(validateBreadboardPlacements(buildBreadboardTopology(proj0.breadboard.config), proj0.components, proj0.breadboard.placements)).toEqual([]);
+
+    // Connect VCC bench supply terminal jack -> Top + rail (T+1), and T+28 -> Probe terminal jack
+    const vccEp = makePinEndpointId(vcc.component.id, vcc.component.pins[0].id);
+    const probeEp = makePinEndpointId(probe.component.id, probe.component.pins[0].id);
+    expect(store.addBreadboardJumper(vccEp, makeRailHoleId("top", "pos", 1)).ok).toBe(true);
+    expect(store.addBreadboardJumper(makeRailHoleId("top", "pos", 28), probeEp).ok).toBe(true);
+
+    // Human-readable endpoint formatting
+    const topo = buildBreadboardTopology(proj0.breadboard.config);
+    expect(formatBreadboardEndpoint(topo, proj0.components, vccEp)).toBe(
+      `${vcc.component.name}.${vcc.component.pins[0].name}`,
+    );
+
+    // Shared Net model electrifies the entire rail and evaluates Probe = 1!
+    const proj1 = useCircuitStore.getState().project;
+    const stripNets = computeBreadboardStripNets(topo, proj1.components, proj1.breadboard);
+    expect(stripNets.get("RAIL-top-pos-0")).toBeDefined();
+    const sim = simulateCombinationalCircuit(
+      { components: proj1.components, wires: proj1.wires, nets: proj1.nets, breadboard: proj1.breadboard },
+      getComponentDefinition,
+      {},
+    );
+    expect(sim.probeValues[probe.component.id]).toBe(1);
+
+    // JSON round-trip preserves off-board benchtop placements and pin jumpers
+    const exported = serializeProject(proj1);
+    const reimported = parseAndValidateProjectJson(JSON.stringify(exported));
+    expect(reimported.ok).toBe(true);
+    if (reimported.ok) {
+      expect(reimported.project.breadboard.placements[vcc.component.id]?.kind).toBe("offboard");
+      expect(reimported.project.breadboard.placements[vcc.component.id]?.position).toEqual({ x: -460, y: -140 });
+      expect(reimported.project.breadboard.jumpers).toHaveLength(2);
+    }
+
+    // Deleting the benchtop VCC cleanly removes its attached PIN: jumper
+    store.deleteElements([vcc.component.id], []);
+    expect(useCircuitStore.getState().project.breadboard.jumpers).toHaveLength(1);
   });
 });

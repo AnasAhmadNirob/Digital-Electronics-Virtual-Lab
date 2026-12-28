@@ -248,4 +248,21 @@ describe("DEVL Milestone 1 Dashboard", () => {
     fireEvent.keyDown(window, { key: "?" });
     expect(screen.getByRole("dialog", { name: "DEVL User Guide" })).toBeInTheDocument();
   });
+
+  it("places a VCC power supply beside the breadboard in Breadboard mode with a clickable jack", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Breadboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Place VCC Terminal" }));
+
+    const proj = useCircuitStore.getState().project;
+    expect(proj.components).toHaveLength(1);
+    const vcc = proj.components[0];
+    const placement = proj.breadboard.placements[vcc.id];
+    expect(placement?.kind).toBe("offboard");
+    expect(placement?.pinHoles).toEqual({});
+
+    const svg = screen.getByTestId("breadboard-svg");
+    expect(svg.querySelector(`[data-breadboard-offboard="${vcc.id}"]`)).not.toBeNull();
+    expect(svg.querySelector(`[data-offboard-pin="PIN:${vcc.id}:${vcc.pins[0].id}"]`)).not.toBeNull();
+  });
 });
