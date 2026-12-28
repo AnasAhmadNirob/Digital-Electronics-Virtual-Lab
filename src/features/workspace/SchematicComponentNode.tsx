@@ -988,37 +988,82 @@ export function SchematicComponentNode({
               <circle
                 cx={px}
                 cy={py}
-                r={isSource ? 8 : 7}
-                fill={isInvalid ? "rgba(239,68,68,0.16)" : isSource ? "rgba(59,130,246,0.18)" : "rgba(34,197,94,0.16)"}
+                r={isSource ? 9 : 8}
+                fill={
+                  isInvalid
+                    ? "rgba(244,63,94,0.2)"
+                    : isSource
+                      ? "rgba(56,189,248,0.22)"
+                      : "rgba(16,185,129,0.2)"
+                }
                 stroke={ringColor}
-                strokeWidth="1.4"
+                strokeWidth="1.6"
+                pointerEvents="none"
+              />
+            )}
+            {/* Subtle target ring on connectable pins while actively wiring */}
+            {wireMode && !ringColor && !isSource && (
+              <circle
+                cx={px}
+                cy={py}
+                r="5.6"
+                fill="none"
+                stroke="#38BDF8"
+                strokeOpacity="0.35"
+                strokeWidth="1"
                 pointerEvents="none"
               />
             )}
             <circle
               cx={px}
               cy={py}
-              r={isConnected ? 3.5 : 3}
+              r={isConnected ? 3.8 : 3.2}
               fill={
                 isSource
-                  ? "#3B82F6"
+                  ? "#38BDF8"
                   : simPinValue === 1
-                    ? "#22C55E"
+                    ? "#10B981"
                     : simPinValue === "X"
                       ? "#F59E0B"
                       : isConnected
-                        ? "#E5E7EB"
-                        : "#0B0F14"
+                        ? "#E2E8F0"
+                        : "#0C1220"
               }
-              stroke={isSource ? "#93C5FD" : baseColor}
-              strokeWidth="1.6"
+              stroke={isSource ? "#BAE6FD" : baseColor}
+              strokeWidth="1.7"
               pointerEvents="none"
             />
-            {/* Generous transparent hit target for effortless pin targeting */}
+            {/* Floating Pin Tooltip Pill on Hover */}
+            {isHovered && (
+              <g pointerEvents="none" transform={`translate(${px} ${py - 16})`}>
+                <rect
+                  x={-(pin.name.length * 3.5 + 16)}
+                  y="-9"
+                  width={pin.name.length * 7 + 32}
+                  height="15"
+                  rx="3"
+                  fill="#0C1220"
+                  stroke={isInvalid ? "#F43F5E" : "#38BDF8"}
+                  strokeWidth="1"
+                />
+                <text
+                  x="0"
+                  y="1.5"
+                  textAnchor="middle"
+                  fill={isInvalid ? "#FDA4AF" : "#E0F2FE"}
+                  fontSize="8.5"
+                  fontFamily="ui-monospace, monospace"
+                  fontWeight="700"
+                >
+                  {isInvalid ? "INVALID" : `${pin.name} · ${pin.direction === "output" ? "OUT" : pin.direction === "power" ? "PWR" : pin.direction === "ground" ? "GND" : "IN"}`}
+                </text>
+              </g>
+            )}
+            {/* Generous hit target sized safely for DIP vs discrete parts */}
             <circle
               cx={px}
               cy={py}
-              r="10"
+              r={component.pins.length >= 8 ? 9.5 : 13.5}
               fill="transparent"
               className="cursor-crosshair"
               onMouseEnter={() => onPinEnter(ref)}

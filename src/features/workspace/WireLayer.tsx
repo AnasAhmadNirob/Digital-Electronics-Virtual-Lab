@@ -1,7 +1,13 @@
 import type { MouseEvent } from "react";
 import type { CircuitComponent, LogicValue, PinReference, Position, Wire } from "../../types";
 import { getPinWorldAnchor } from "./componentLayout";
-import { buildOrthogonalPoints, pointsToSvgPath, polylineLabelAnchor, type PinSide } from "./geometry";
+import {
+  buildOrthogonalPoints,
+  pointsToSvgPath,
+  polylineLabelAnchor,
+  type BendOrientation,
+  type PinSide,
+} from "./geometry";
 import { pinKey } from "./netModel";
 
 const NET_LOGIC_COLOR: Record<LogicValue, string> = {
@@ -20,12 +26,15 @@ export interface WireLayerProps {
   hoveredPin: PinReference | null;
   previewEnd: Position | null;
   previewInvalid: boolean;
+  bendOrientation?: BendOrientation;
+  magneticPin?: PinReference | null;
   draggingBend?: { wireId: string; index: number; position: Position } | null;
   netValues?: Readonly<Record<string, LogicValue>>;
   conflictedNetIds?: readonly string[];
   onWireClick: (event: MouseEvent<SVGPathElement>, wireId: string) => void;
   onWireDoubleClick?: (event: MouseEvent<SVGPathElement>, wireId: string) => void;
   onBendMouseDown?: (event: MouseEvent<SVGCircleElement>, wireId: string, index: number) => void;
+  onBendRemove?: (event: MouseEvent<SVGCircleElement>, wireId: string, index: number) => void;
 }
 
 function guessEndSide(start: Position, end: Position): PinSide {
@@ -46,12 +55,15 @@ export function WireLayer({
   hoveredPin,
   previewEnd,
   previewInvalid,
+  bendOrientation = "horizontal",
+  magneticPin = null,
   draggingBend = null,
   netValues,
   conflictedNetIds,
   onWireClick,
   onWireDoubleClick,
   onBendMouseDown,
+  onBendRemove,
 }: WireLayerProps) {
   const selectedWireSet = new Set(selectedWireIds);
   const conflictSet = new Set(conflictedNetIds ?? []);
@@ -71,20 +83,23 @@ export function WireLayer({
     pinWireDegree.set(tk, (pinWireDegree.get(tk) ?? 0) + 1);
   }
 
-  // Compute live preview wire path (including any manually dropped bend waypoints).
+  // Compute live preview wire path (including any manually dropped bend waypoints & magnetic target snap).
   let previewPath: string | null = null;
+  const activeTargetPin = hoveredPin ?? magneticPin;
+  let snapRingPos: Position | null = null;
   if (activeWireSource && previewEnd) {
     const srcComp = components.find((c) => c.id === activeWireSource.componentId);
     const srcAnchor = srcComp ? getPinWorldAnchor(srcComp, activeWireSource.pinId) : null;
     if (srcAnchor) {
       let targetPos = previewEnd;
       let targetSide = guessEndSide(srcAnchor.position, previewEnd);
-      if (hoveredPin) {
-        const dstComp = components.find((c) => c.id === hoveredPin.componentId);
-        const dstAnchor = dstComp ? getPinWorldAnchor(dstComp, hoveredPin.pinId) : null;
+      if (activeTargetPin) {
+        const dstComp = components.find((c) => c.id === activeTargetPin.componentId);
+        const dstAnchor = dstComp ? getPinWorldAnchor(dstComp, activeTargetPin.pinId) : null;
         if (dstAnchor) {
           targetPos = dstAnchor.position;
           targetSide = dstAnchor.side;
+          snapRingPos = dstAnchor.position;
         }
       }
       const pts = buildOrthogonalPoints(
@@ -93,6 +108,7 @@ export function WireLayer({
         srcAnchor.side,
         targetSide,
         activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+        bendOrientation,
       );
       previewPath = pointsToSvgPath(pts);
     }
@@ -207,8 +223,10 @@ export function WireLayer({
                   strokeWidth="2"
                   className="cursor-move"
                   onMouseDown={(e) => onBendMouseDown?.(e, wire.id, idx)}
+                  onDoubleClick={(e) => onBendRemove?.(e, wire.id, idx)}
+                  onContextMenu={(e) => onBendRemove?.(e, wire.id, idx)}
                 >
-                  <title>Drag to move bend #{idx + 1}</title>
+                  <title>Drag to move bend #{idx + 1} · Double-click or right-click to remove</title>
                 </circle>
               ))}
             {wire.label && labelAnchor && (
@@ -289,6 +307,27 @@ export function WireLayer({
               <circle cx={wp.x} cy={wp.y} r="1.8" fill="#7DD3FC" />
             </g>
           ))}
+          {snapRingPos && !previewInvalid && (
+            <circle
+              cx={snapRingPos.x}
+              cy={snapRingPos.y}
+              r="11"
+              fill="rgba(16,185,129,0.14)"
+              stroke="#10B981"
+              strokeWidth="1.6"
+              strokeDasharray="3 2"
+            />
+          )}
+          {!snapRingPos && previewEnd && (
+            <circle
+              cx={previewEnd.x}
+              cy={previewEnd.y}
+              r="3.2"
+              fill="rgba(56,189,248,0.35)"
+              stroke="#7DD3FC"
+              strokeWidth="1.2"
+            />
+          )}
         </g>
       )}
     </g>

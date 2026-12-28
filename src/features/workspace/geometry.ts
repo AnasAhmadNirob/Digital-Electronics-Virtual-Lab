@@ -20,6 +20,7 @@ export interface ViewportRect {
 }
 
 export type PinSide = "left" | "right" | "top" | "bottom";
+export type BendOrientation = "horizontal" | "vertical";
 
 /** Convert client (screen) coordinates into logical circuit world coordinates. */
 export function screenToWorld(
@@ -162,19 +163,28 @@ export function buildOrthogonalPoints(
   startSide: PinSide = "right",
   endSide: PinSide = "left",
   waypoints?: readonly Position[],
+  bendOrientation: BendOrientation = "horizontal",
 ): Position[] {
   if (waypoints && waypoints.length > 0) {
     const pts: Position[] = [start];
     for (const wp of waypoints) {
       const prev = pts[pts.length - 1];
       if (Math.abs(prev.x - wp.x) > 0.01 && Math.abs(prev.y - wp.y) > 0.01) {
-        pts.push({ x: wp.x, y: prev.y });
+        pts.push(
+          bendOrientation === "horizontal"
+            ? { x: wp.x, y: prev.y }
+            : { x: prev.x, y: wp.y },
+        );
       }
       pts.push(wp);
     }
     const last = pts[pts.length - 1];
     if (Math.abs(last.x - end.x) > 0.01 && Math.abs(last.y - end.y) > 0.01) {
-      pts.push({ x: last.x, y: end.y });
+      pts.push(
+        bendOrientation === "horizontal"
+          ? { x: end.x, y: last.y }
+          : { x: last.x, y: end.y },
+      );
     }
     pts.push(end);
     return dedupeCollinearPoints(pts);
@@ -225,6 +235,43 @@ export function buildOrthogonalPoints(
 
   points.push(eStub, end);
   return dedupeCollinearPoints(points);
+}
+
+/** Distance from point `p` to line segment `a -> b`. */
+function pointToSegmentDist(p: Position, a: Position, b: Position): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 0.001) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/**
+ * Insert a new bend waypoint between the two existing control points whose straight span
+ * is closest to `newPoint` so reshaping existing wires never creates unintended zigzags.
+ */
+export function insertWaypointInOrder(
+  start: Position,
+  end: Position,
+  existingWaypoints: readonly Position[] | undefined,
+  newPoint: Position,
+): Position[] {
+  const wps = existingWaypoints ? [...existingWaypoints] : [];
+  if (wps.length === 0) return [newPoint];
+
+  const chain: Position[] = [start, ...wps, end];
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < chain.length - 1; i++) {
+    const d = pointToSegmentDist(newPoint, chain[i], chain[i + 1]);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  wps.splice(bestIdx, 0, newPoint);
+  return wps;
 }
 
 /** Remove redundant zero-length or collinear consecutive points. */

@@ -32,13 +32,16 @@ import { buildIcPinUnitMaps, getIcDefinition } from "../../features/ics";
 import {
   getComponentGeometry,
   getComponentWorldBounds,
+  getPinWorldAnchor,
 } from "../../features/workspace/componentLayout";
 import {
+  insertWaypointInOrder,
   normalizeRect,
   rectsIntersect,
   screenToWorld,
   snapPosition,
   zoomAroundCursor,
+  type BendOrientation,
   type BoundsRect,
 } from "../../features/workspace/geometry";
 import { canConnectPins, formatPinRef, pinKey } from "../../features/workspace/netModel";
@@ -109,6 +112,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const activeWireWaypoints = useUiStore((s) => s.activeWireWaypoints);
   const setActiveWireSource = useUiStore((s) => s.setActiveWireSource);
   const addActiveWireWaypoint = useUiStore((s) => s.addActiveWireWaypoint);
+  const popActiveWireWaypoint = useUiStore((s) => s.popActiveWireWaypoint);
   const hoveredPin = useUiStore((s) => s.hoveredPin);
   const setHoveredPin = useUiStore((s) => s.setHoveredPin);
   const inspectedPin = useUiStore((s) => s.inspectedPin);
@@ -132,6 +136,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     index: number;
     position: Position;
   } | null>(null);
+  const [bendOrientation, setBendOrientation] = useState<BendOrientation>("horizontal");
 
   const panOriginRef = useRef<{ x: number; y: number; startPanX: number; startPanY: number } | null>(
     null,
@@ -165,6 +170,36 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     return keys;
   }, [project.wires]);
 
+  // Magnetic snap target: nearest valid connectable pin within snap radius while wiring.
+  const magneticPin = useMemo<PinReference | null>(() => {
+    if (!isSchematic || !activeWireSource || !rawCursorWorld || hoveredPin) return null;
+    let bestPin: PinReference | null = null;
+    let bestDist = Infinity;
+    for (const comp of project.components) {
+      const snapRadius = comp.pins.length >= 8 ? 13 : 24;
+      for (const pin of comp.pins) {
+        if (comp.id === activeWireSource.componentId && pin.id === activeWireSource.pinId) continue;
+        const anchor = getPinWorldAnchor(comp, pin.id);
+        if (!anchor) continue;
+        const dist = Math.hypot(
+          rawCursorWorld.x - anchor.position.x,
+          rawCursorWorld.y - anchor.position.y,
+        );
+        if (dist <= snapRadius && dist < bestDist) {
+          const check = canConnectPins(project.components, project.wires, activeWireSource, {
+            componentId: comp.id,
+            pinId: pin.id,
+          });
+          if (check.ok) {
+            bestDist = dist;
+            bestPin = { componentId: comp.id, pinId: pin.id };
+          }
+        }
+      }
+    }
+    return bestPin;
+  }, [isSchematic, activeWireSource, rawCursorWorld, hoveredPin, project.components, project.wires]);
+
   // Track whether hovered pin would form an invalid wire target.
   const invalidTargetPinKey = useMemo(() => {
     if (!activeWireSource || !hoveredPin) return null;
@@ -189,16 +224,21 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     return () => observer.disconnect();
   }, []);
 
-  // Space-to-pan modifier.
+  // Space-to-pan modifier and Tab to flip live wire bend orientation (H/V).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
-        event.code === "Space" &&
-        !(event.target instanceof HTMLInputElement) &&
-        !(event.target instanceof HTMLTextAreaElement) &&
-        !(event.target instanceof HTMLSelectElement)
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
       ) {
+        return;
+      }
+      if (event.code === "Space") {
         setSpacePressed(true);
+      } else if (event.key === "Tab" && useUiStore.getState().activeWireSource) {
+        event.preventDefault();
+        setBendOrientation((prev) => (prev === "horizontal" ? "vertical" : "horizontal"));
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -252,8 +292,28 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
       return;
     }
 
-    // Left-clicking empty canvas while wiring drops a snapped bend waypoint!
+    // While wiring: if cursor is magnetically locked onto a valid pin, finish wire cleanly;
+    // otherwise drop a snapped bend waypoint!
     if (activeWireSource) {
+      if (magneticPin) {
+        const result = addWire(
+          activeWireSource,
+          magneticPin,
+          activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+        );
+        if (result.ok) {
+          const srcLabel = formatPinRef(project.components, activeWireSource);
+          const dstLabel = formatPinRef(project.components, magneticPin);
+          appendLog(
+            "info",
+            "WIRE",
+            `Connected ${srcLabel} ↔ ${dstLabel}${result.net ? ` on net ${result.net.name}` : ""}${activeWireWaypoints.length > 0 ? ` (${activeWireWaypoints.length} bend(s))` : ""}.`,
+          );
+          setActiveWireSource(null);
+          if (result.wire) selectWires([result.wire.id], false);
+        }
+        return;
+      }
       const world = toWorld(event.clientX, event.clientY);
       if (world) {
         const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
@@ -504,10 +564,36 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
     const targetWire = project.wires.find((w) => w.id === wireId);
     if (!targetWire) return;
-    const nextWaypoints = [...(targetWire.waypoints ?? []), snapped];
+    const srcComp = project.components.find((c) => c.id === targetWire.source.componentId);
+    const dstComp = project.components.find((c) => c.id === targetWire.target.componentId);
+    const srcAnchor = srcComp ? getPinWorldAnchor(srcComp, targetWire.source.pinId) : null;
+    const dstAnchor = dstComp ? getPinWorldAnchor(dstComp, targetWire.target.pinId) : null;
+    const nextWaypoints =
+      srcAnchor && dstAnchor
+        ? insertWaypointInOrder(
+            srcAnchor.position,
+            dstAnchor.position,
+            targetWire.waypoints,
+            snapped,
+          )
+        : [...(targetWire.waypoints ?? []), snapped];
     updateWire(wireId, { waypoints: nextWaypoints });
     selectWires([wireId], false);
-    appendLog("info", "WIRE", "Added bend handle to wire. Drag handle to reshape.");
+    appendLog("info", "WIRE", "Inserted bend handle along wire. Drag to reshape or double-click handle to remove.");
+  };
+
+  const handleBendRemove = (
+    event: MouseEvent<SVGCircleElement>,
+    wireId: string,
+    index: number,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const targetWire = project.wires.find((w) => w.id === wireId);
+    if (!targetWire?.waypoints) return;
+    const next = targetWire.waypoints.filter((_, idx) => idx !== index);
+    updateWire(wireId, { waypoints: next.length > 0 ? next : null });
+    appendLog("info", "WIRE", "Removed bend handle.");
   };
 
   const handleBendMouseDown = (
@@ -1072,12 +1158,15 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
                 hoveredPin={hoveredPin}
                 previewEnd={cursorWorld ?? rawCursorWorld}
                 previewInvalid={invalidTargetPinKey !== null}
+                bendOrientation={bendOrientation}
+                magneticPin={magneticPin}
                 draggingBend={draggingBend}
                 netValues={simResult?.netValues}
                 conflictedNetIds={simResult?.conflictedNetIds}
                 onWireClick={handleWireClick}
                 onWireDoubleClick={handleWireDoubleClick}
                 onBendMouseDown={handleBendMouseDown}
+                onBendRemove={handleBendRemove}
               />
 
               {/* Placed Circuit Component Instances */}
@@ -1243,20 +1332,54 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
           </div>
         )}
 
-        {/* Active Wire Mode Banner */}
+        {/* Interactive Floating Wire Toolbar */}
         {isSchematic && activeWireSource && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-[5px] border border-[#38BDF8]/55 bg-[#131C2E]/95 px-3 py-1.5 font-mono text-[10px] text-[#7DD3FC] shadow-lg">
-            Wiring from{" "}
-            <span className="font-semibold text-[#F1F5F9]">
-              {formatPinRef(project.components, activeWireSource)}
+          <div className="absolute top-2.5 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-[6px] border border-[#38BDF8]/55 bg-[#131C2E]/95 px-3 py-1.5 font-mono text-[10px] text-[#7DD3FC] shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+            <span>
+              From{" "}
+              <strong className="text-[#F1F5F9]">
+                {formatPinRef(project.components, activeWireSource)}
+              </strong>
+              {magneticPin && (
+                <span className="ml-1.5 rounded-[3px] bg-[#10B981]/20 px-1.5 py-0.5 text-[#6EE7B7]">
+                  Snap: {formatPinRef(project.components, magneticPin)}
+                </span>
+              )}
+              {activeWireWaypoints.length > 0 && (
+                <span className="ml-1.5 rounded-[3px] bg-[#38BDF8]/20 px-1.5 py-0.5 text-[#BAE6FD]">
+                  {activeWireWaypoints.length} bend{activeWireWaypoints.length === 1 ? "" : "s"}
+                </span>
+              )}
             </span>
-            {activeWireWaypoints.length > 0 && (
-              <span className="ml-1.5 rounded-[3px] bg-[#38BDF8]/20 px-1 py-px text-[#BAE6FD]">
-                {activeWireWaypoints.length} bend{activeWireWaypoints.length === 1 ? "" : "s"}
-              </span>
-            )}{" "}
-            — Left-click canvas to bend · Click pin to finish
-            {activeWireWaypoints.length > 0 ? " · Backspace undo bend" : ""} · Esc/Right-click cancel
+            <div className="flex items-center gap-1 border-l border-[#2B3B55] pl-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setBendOrientation((prev) => (prev === "horizontal" ? "vertical" : "horizontal"))
+                }
+                title="Flip bend corner direction (Tab)"
+                className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 text-[9.5px] text-[#E2E8F0] hover:border-[#38BDF8]"
+              >
+                Flip ({bendOrientation === "horizontal" ? "H→V" : "V→H"})
+              </button>
+              <button
+                type="button"
+                disabled={activeWireWaypoints.length === 0}
+                onClick={popActiveWireWaypoint}
+                title="Remove last bend (Backspace)"
+                className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 text-[9.5px] text-[#E2E8F0] hover:border-[#38BDF8] disabled:opacity-40"
+              >
+                Undo Bend
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveWireSource(null)}
+                title="Cancel wire (Esc or right-click)"
+                className="rounded-[3px] border border-[#F43F5E]/40 bg-[#F43F5E]/12 px-1.5 py-0.5 text-[9.5px] text-[#FDA4AF] hover:bg-[#F43F5E]/20"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
 

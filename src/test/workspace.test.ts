@@ -6,6 +6,7 @@ import {
 } from "../features/workspace/componentLayout";
 import {
   buildOrthogonalPoints,
+  insertWaypointInOrder,
   rotateOffset,
   screenToWorld,
   snapPosition,
@@ -111,7 +112,8 @@ describe("Rotation & pin positioning", () => {
     expect(pts[0]).toEqual({ x: 0, y: 0 });
     expect(pts[pts.length - 1]).toEqual({ x: 200, y: 0 });
     expect(pts.some((p) => p.x === 60 && p.y === -80)).toBe(true);
-    expect(pts.some((p) => p.x === 140 && p.y === -80)).toBe(true);
+    // Collinear point (140, -80) simplifies cleanly into the horizontal bridge ending at (200, -80).
+    expect(pts.some((p) => p.x === 200 && p.y === -80)).toBe(true);
     for (let i = 0; i < pts.length - 1; i++) {
       const horiz = Math.abs(pts[i].y - pts[i + 1].y) < 0.01;
       const vert = Math.abs(pts[i].x - pts[i + 1].x) < 0.01;
@@ -136,6 +138,28 @@ describe("Rotation & pin positioning", () => {
       const cleared = useCircuitStore.getState().project.wires.find((w) => w.id === added.wire!.id);
       expect(cleared?.waypoints).toBeUndefined();
     }
+
+    // Verify smart segment-ordered bend insertion & vertical bend orientation
+    const inserted = insertWaypointInOrder(
+      { x: 0, y: 0 },
+      { x: 300, y: 0 },
+      [{ x: 200, y: -40 }],
+      { x: 80, y: -20 },
+    );
+    expect(inserted).toEqual([
+      { x: 80, y: -20 },
+      { x: 200, y: -40 },
+    ]);
+
+    const verticalFirst = buildOrthogonalPoints(
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+      "right",
+      "left",
+      [{ x: 60, y: 80 }],
+      "vertical",
+    );
+    expect(verticalFirst[1]).toEqual({ x: 0, y: 80 });
   });
 });
 
