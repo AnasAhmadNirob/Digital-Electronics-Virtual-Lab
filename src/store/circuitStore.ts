@@ -93,6 +93,46 @@ function settingsEqual(a: ProjectSettings, b: ProjectSettings): boolean {
   );
 }
 
+/** Shift bent wire waypoints smoothly along with moving components. */
+function translateWireWaypoints(
+  wires: Wire[],
+  deltas: Record<string, Position>,
+): Wire[] {
+  let anyChanged = false;
+  const next = wires.map((wire) => {
+    if (!wire.waypoints || wire.waypoints.length === 0) return wire;
+    const srcDelta = deltas[wire.source.componentId];
+    const dstDelta = deltas[wire.target.componentId];
+    if (!srcDelta && !dstDelta) return wire;
+
+    anyChanged = true;
+    if (srcDelta && dstDelta) {
+      return {
+        ...wire,
+        waypoints: wire.waypoints.map((wp) => ({
+          x: Math.round(wp.x + srcDelta.x),
+          y: Math.round(wp.y + srcDelta.y),
+        })),
+      };
+    }
+
+    const lastIdx = wire.waypoints.length - 1;
+    return {
+      ...wire,
+      waypoints: wire.waypoints.map((wp, idx) => {
+        if (srcDelta && idx === 0) {
+          return { x: Math.round(wp.x + srcDelta.x), y: Math.round(wp.y + srcDelta.y) };
+        }
+        if (dstDelta && idx === lastIdx) {
+          return { x: Math.round(wp.x + dstDelta.x), y: Math.round(wp.y + dstDelta.y) };
+        }
+        return wp;
+      }),
+    };
+  });
+  return anyChanged ? next : wires;
+}
+
 export interface AddWireResult {
   ok: boolean;
   wire?: Wire;
@@ -275,11 +315,15 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
   moveComponentsLive: (positions) => {
     const { project } = get();
     let changed = false;
+    const deltas: Record<string, Position> = {};
     const nextComponents = project.components.map((comp) => {
       const target = positions[comp.id];
       if (!target) return comp;
-      if (comp.position.x === target.x && comp.position.y === target.y) return comp;
+      const dx = target.x - comp.position.x;
+      const dy = target.y - comp.position.y;
+      if (dx === 0 && dy === 0) return comp;
       changed = true;
+      deltas[comp.id] = { x: dx, y: dy };
       return {
         ...comp,
         position: { x: target.x, y: target.y },
@@ -294,6 +338,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       project: {
         ...project,
         components: nextComponents,
+        wires: translateWireWaypoints(project.wires, deltas),
       },
       isDirty: true,
     });
@@ -325,8 +370,10 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     const { project, past } = get();
     if (!project.components.some((c) => idSet.has(c.id))) return false;
     const prev = takeProjectSnapshot(project);
+    const deltas: Record<string, Position> = {};
     const nextComponents = project.components.map((comp) => {
       if (!idSet.has(comp.id)) return comp;
+      deltas[comp.id] = delta;
       const nextPos = {
         x: comp.position.x + delta.x,
         y: comp.position.y + delta.y,
@@ -338,7 +385,11 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       };
     });
     set({
-      project: { ...project, components: nextComponents },
+      project: {
+        ...project,
+        components: nextComponents,
+        wires: translateWireWaypoints(project.wires, deltas),
+      },
       isDirty: true,
       past: [...past.slice(-(MAX_HISTORY - 1)), prev],
       future: [],

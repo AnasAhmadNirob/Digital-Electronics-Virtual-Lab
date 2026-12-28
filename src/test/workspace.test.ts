@@ -182,6 +182,32 @@ describe("Rotation & pin positioning", () => {
       { wireId: "w2", netKey: "n1", points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] },
     ]);
     expect(sameBridges.size).toBe(0);
+
+    // Moving connected components moves attached manual wire bends along with them!
+    if (added.wire) {
+      store.updateWire(added.wire.id, {
+        waypoints: [
+          { x: -40, y: -60 },
+          { x: 40, y: -60 },
+        ],
+      });
+      store.moveComponentsByDelta([sw.id], { x: 0, y: 40 });
+      const afterSingleMove = useCircuitStore.getState().project.wires.find(
+        (w) => w.id === added.wire!.id,
+      );
+      expect(afterSingleMove?.waypoints).toEqual([
+        { x: -40, y: -20 },
+        { x: 40, y: -60 },
+      ]);
+      store.moveComponentsByDelta([sw.id, gate.id], { x: 20, y: 20 });
+      const afterBothMove = useCircuitStore.getState().project.wires.find(
+        (w) => w.id === added.wire!.id,
+      );
+      expect(afterBothMove?.waypoints).toEqual([
+        { x: -20, y: 0 },
+        { x: 60, y: -40 },
+      ]);
+    }
   });
 });
 

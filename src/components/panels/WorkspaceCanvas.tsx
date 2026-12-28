@@ -35,11 +35,14 @@ import {
   getPinWorldAnchor,
 } from "../../features/workspace/componentLayout";
 import {
+  buildOrthogonalPoints,
   insertWaypointInOrder,
   normalizeRect,
+  polylineLabelAnchor,
   rectsIntersect,
   screenToWorld,
   snapPosition,
+  worldToScreen,
   zoomAroundCursor,
   type BendOrientation,
   type BoundsRect,
@@ -1055,8 +1058,31 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
               selectWires([result.wire.id], false);
               appendLog("info", "WIRE", "Connected wire on double-click.");
             }
-          } else {
-            appendLog("info", "WIRE", "Stopped wire drawing.");
+            setActiveWireSource(null);
+            setBendOrientation(null);
+            return;
+          }
+          // Double-clicking open canvas terminates the wire right at that point by attaching
+          // a real Logic Probe endpoint (pin offset -40, 0 lands exactly on the clicked point).
+          const world = toWorld(event.clientX, event.clientY);
+          if (world) {
+            const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
+            const endpoint = addComponent("output-probe", { x: snapped.x + 40, y: snapped.y });
+            if (endpoint) {
+              const result = addWire(
+                activeWireSource,
+                { componentId: endpoint.id, pinId: endpoint.pins[0].id },
+                activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+              );
+              if (result.ok) {
+                selectComponents([endpoint.id], false);
+                appendLog(
+                  "info",
+                  "WIRE",
+                  `Ended wire at (${snapped.x}, ${snapped.y}) with probe ${endpoint.name}.`,
+                );
+              }
+            }
           }
           setActiveWireSource(null);
           setBendOrientation(null);
@@ -1431,6 +1457,138 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
             </div>
           </div>
         )}
+
+        {/* Contextual Floating Quick-Action Popup (Rotate / Delete / Auto-Route) */}
+        {!activeWireSource && !activeJumperSourceHoleId && !dragMoveRef.current && (() => {
+          if (isSchematic && selectedComponentIds.length > 0) {
+            const chosen = project.components.filter((c) => selectedCompSet.has(c.id));
+            if (chosen.length === 0) return null;
+            const boundsList = chosen.map((c) => getComponentWorldBounds(c));
+            const minX = Math.min(...boundsList.map((b) => b.x));
+            const maxX = Math.max(...boundsList.map((b) => b.x + b.width));
+            const minY = Math.min(...boundsList.map((b) => b.y));
+            const screenPt = worldToScreen(
+              { x: (minX + maxX) / 2, y: minY - 22 },
+              { left: 0, top: 0, width: viewportSize.width, height: viewportSize.height },
+              { zoom, pan },
+            );
+            const left = Math.max(96, Math.min(viewportSize.width - 96, screenPt.x));
+            const top = Math.max(18, Math.min(viewportSize.height - 54, screenPt.y - 16));
+            return (
+              <div
+                style={{ left: `${left}px`, top: `${top}px` }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-[6px] border border-[#38BDF8]/50 bg-[#131C2E]/95 px-2 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+              >
+                <span className="max-w-[90px] truncate pr-1 font-mono text-[10px] font-semibold text-[#E2E8F0]">
+                  {chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRotateSelected}
+                  title="Rotate 90° CW (R)"
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 font-mono text-[10px] text-[#7DD3FC] hover:border-[#38BDF8]"
+                >
+                  <RotateCw className="h-3 w-3" />
+                  Rotate
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  title="Delete selected (Del)"
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[#F43F5E]/40 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#FDA4AF] hover:bg-[#F43F5E]/25"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              </div>
+            );
+          }
+
+          if (isSchematic && selectedWireIds.length === 1) {
+            const wire = project.wires.find((w) => w.id === selectedWireIds[0]);
+            if (!wire) return null;
+            const srcComp = project.components.find((c) => c.id === wire.source.componentId);
+            const dstComp = project.components.find((c) => c.id === wire.target.componentId);
+            const srcA = srcComp ? getPinWorldAnchor(srcComp, wire.source.pinId) : null;
+            const dstA = dstComp ? getPinWorldAnchor(dstComp, wire.target.pinId) : null;
+            if (!srcA || !dstA) return null;
+            const pts = buildOrthogonalPoints(srcA.position, dstA.position, srcA.side, dstA.side, wire.waypoints);
+            const mid = polylineLabelAnchor(pts);
+            const screenPt = worldToScreen(
+              mid,
+              { left: 0, top: 0, width: viewportSize.width, height: viewportSize.height },
+              { zoom, pan },
+            );
+            const left = Math.max(96, Math.min(viewportSize.width - 96, screenPt.x));
+            const top = Math.max(20, Math.min(viewportSize.height - 54, screenPt.y - 16));
+            const netName = wire.netId
+              ? project.nets.find((n) => n.id === wire.netId)?.name ?? "Wire"
+              : "Wire";
+            return (
+              <div
+                style={{ left: `${left}px`, top: `${top}px` }}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-[6px] border border-[#38BDF8]/50 bg-[#131C2E]/95 px-2 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+              >
+                <span className="max-w-[90px] truncate pr-1 font-mono text-[10px] font-semibold text-[#7DD3FC]">
+                  {netName}
+                </span>
+                {wire.waypoints && wire.waypoints.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateWire(wire.id, { waypoints: null })}
+                    className="rounded-[4px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 font-mono text-[10px] text-[#E2E8F0] hover:border-[#38BDF8]"
+                  >
+                    Auto-Route
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[#F43F5E]/40 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#FDA4AF] hover:bg-[#F43F5E]/25"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              </div>
+            );
+          }
+
+          if (!isSchematic && (hasBreadboardRotateTarget || selectedJumperId)) {
+            return (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5 rounded-[6px] border border-[#38BDF8]/50 bg-[#131C2E]/95 px-2.5 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+              >
+                <span className="font-mono text-[10px] font-semibold text-[#E2E8F0]">
+                  {selectedJumperId
+                    ? "Jumper"
+                    : project.components.find((c) => c.id === selectedComponentIds[0])?.name ?? "Part"}
+                </span>
+                {hasBreadboardRotateTarget && (
+                  <button
+                    type="button"
+                    onClick={handleRotateSelected}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[#2B3B55] bg-[#0C1220] px-1.5 py-0.5 font-mono text-[10px] text-[#7DD3FC] hover:border-[#38BDF8]"
+                  >
+                    <RotateCw className="h-3 w-3" />
+                    Flip 180°
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDeleteSelected}
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[#F43F5E]/40 bg-[#F43F5E]/15 px-1.5 py-0.5 font-mono text-[10px] text-[#FDA4AF] hover:bg-[#F43F5E]/25"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              </div>
+            );
+          }
+          return null;
+        })()}
 
         {/* Subtle Bottom Telemetry Overlay */}
         <div className="pointer-events-none absolute right-2.5 bottom-2 left-2.5 z-20 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#64748B]">
