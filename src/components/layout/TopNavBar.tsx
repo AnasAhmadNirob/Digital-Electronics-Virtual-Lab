@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import {
+  BookOpen,
   CircuitBoard,
   Cpu,
   Download,
@@ -66,6 +67,7 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
   const rightSidebarOpen = useUiStore((s) => s.rightSidebarOpen);
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
+  const toggleUserGuide = useUiStore((s) => s.toggleUserGuide);
   const toggleLeftSidebar = useUiStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useUiStore((s) => s.toggleRightSidebar);
   const setMobileLeftDrawerOpen = useUiStore((s) => s.setMobileLeftDrawerOpen);
@@ -330,6 +332,17 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
 
       {/* Right: Project Controls, Mode Switch, Sim Controls & Inspector Toggle */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={toggleUserGuide}
+          title="Open User Guide (?)"
+          aria-label="Open User Guide"
+          className="border border-[#263342] bg-[#0B0F14] px-2"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-[#38BDF8]" />
+          <span className="hidden xl:inline text-[11px] text-[#E5E7EB]">Guide</span>
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -610,6 +623,18 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
           </div>
 
           <div className="border-t border-[#263342] pt-3">
+            <Button
+              variant="outline"
+              size="xs"
+              className="mb-2 w-full"
+              onClick={() => {
+                toggleUserGuide();
+                setMobileMenuOpen(false);
+              }}
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#38BDF8]" />
+              Open User Guide
+            </Button>
             <div className="mb-1.5 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
               Editor Mode
             </div>

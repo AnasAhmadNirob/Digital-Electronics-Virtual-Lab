@@ -53,6 +53,12 @@ export function useKeyboardShortcuts(): void {
 
       if (isEditableTarget(event.target)) return;
 
+      if (event.key === "?" || event.key === "F1") {
+        event.preventDefault();
+        useUiStore.getState().toggleUserGuide();
+        return;
+      }
+
       if (mod && key === "b") {
         event.preventDefault();
         useUiStore.getState().toggleLeftSidebar();

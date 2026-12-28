@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  BookOpen,
   Plus,
   RotateCcw,
   RotateCw,
@@ -28,6 +29,7 @@ import {
   computeBreadboardStripNets,
   formatPinRef,
 } from "../../features/workspace/netModel";
+import { loadStarterAndGate, loadStarterFlipFlop } from "../../features/workspace/starterLabs";
 import { IcInspectorPanel } from "./IcInspectorPanel";
 import { VALID_GRID_SIZES } from "../../services/projectJson";
 import { useCircuitStore } from "../../store/circuitStore";
@@ -1391,54 +1393,13 @@ function WorkspacePropertiesView() {
   const project = useCircuitStore((s) => s.project);
   const lastSavedAt = useCircuitStore((s) => s.lastSavedAt);
   const isDirty = useCircuitStore((s) => s.isDirty);
-  const addComponent = useCircuitStore((s) => s.addComponent);
-  const addWire = useCircuitStore((s) => s.addWire);
   const updateSettings = useCircuitStore((s) => s.updateSettings);
   const setEditorMode = useCircuitStore((s) => s.setEditorMode);
   const setBreadboardConfig = useCircuitStore((s) => s.setBreadboardConfig);
   const placeComponentOnBreadboard = useCircuitStore((s) => s.placeComponentOnBreadboard);
   const autoPlaceUnplacedOnBreadboard = useCircuitStore((s) => s.autoPlaceUnplacedOnBreadboard);
-  const runSimulation = useSimulationStore((s) => s.runSimulation);
   const appendLog = useSimulationStore((s) => s.appendLog);
-
-  const loadStarterAndGate = () => {
-    if (project.mode !== "schematic") setEditorMode("schematic");
-    const swA = addComponent("input-toggle", { x: -180, y: -40 });
-    const swB = addComponent("input-toggle", { x: -180, y: 40 });
-    const gate = addComponent("gate-and", { x: -20, y: 0 });
-    const led = addComponent("output-led-green", { x: 140, y: 0 });
-    const gnd = addComponent("power-gnd", { x: 240, y: 60 });
-    if (!swA || !swB || !gate || !led || !gnd) return;
-    addWire({ componentId: swA.id, pinId: swA.pins[0].id }, { componentId: gate.id, pinId: gate.pins[0].id });
-    addWire({ componentId: swB.id, pinId: swB.pins[0].id }, { componentId: gate.id, pinId: gate.pins[1].id });
-    addWire({ componentId: gate.id, pinId: gate.pins[2].id }, { componentId: led.id, pinId: led.pins[0].id });
-    addWire({ componentId: led.id, pinId: led.pins[1].id }, { componentId: gnd.id, pinId: gnd.pins[0].id }, [{ x: 240, y: 0 }]);
-    const latest = useCircuitStore.getState().project;
-    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
-    appendLog("info", "STARTER", "Loaded AND Gate starter circuit — click switches to toggle inputs!");
-  };
-
-  const loadStarterFlipFlop = () => {
-    if (project.mode !== "schematic") setEditorMode("schematic");
-    const vcc = addComponent("power-vcc", { x: -240, y: -120 });
-    const gnd = addComponent("power-gnd", { x: -240, y: 120 });
-    const swD = addComponent("input-toggle", { x: -220, y: -20 });
-    const pulse = addComponent("input-manual-clock", { x: -220, y: 40 });
-    const ic = addComponent("ttl-7474", { x: 0, y: 0 });
-    const probeQ = addComponent("output-probe", { x: 220, y: -20 });
-    if (!vcc || !gnd || !swD || !pulse || !ic || !probeQ) return;
-    const find = (name: string) => ic.pins.find((p) => p.name === name)!;
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("VCC").id }, [{ x: 120, y: -120 }]);
-    addWire({ componentId: gnd.id, pinId: gnd.pins[0].id }, { componentId: ic.id, pinId: find("GND").id });
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1PRE").id });
-    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1CLR").id });
-    addWire({ componentId: swD.id, pinId: swD.pins[0].id }, { componentId: ic.id, pinId: find("1D").id });
-    addWire({ componentId: pulse.id, pinId: pulse.pins[0].id }, { componentId: ic.id, pinId: find("1CLK").id });
-    addWire({ componentId: ic.id, pinId: find("1Q").id }, { componentId: probeQ.id, pinId: probeQ.pins[0].id });
-    const latest = useCircuitStore.getState().project;
-    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
-    appendLog("info", "STARTER", "Loaded SN7474N D Flip-Flop demo — toggle D and click Pulse CLK!");
-  };
+  const setUserGuideOpen = useUiStore((s) => s.setUserGuideOpen);
 
   const zoom = useUiStore((s) => s.zoom);
   const setZoom = useUiStore((s) => s.setZoom);
@@ -1469,7 +1430,7 @@ function WorkspacePropertiesView() {
           </div>
           <div className="flex items-start gap-2">
             <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#38BDF8]" />
-            <span><strong className="text-[#E5E7EB]">Canvas (Center):</strong> Click pins to wire. Left-click to bend, double-click to end with a probe, or click any part for <strong className="text-[#E5E7EB]">Rotate / Delete</strong>.</span>
+            <span><strong className="text-[#E5E7EB]">Canvas (Center):</strong> Click pins to wire. Left-click to bend, double-click empty canvas (or press <strong className="text-[#E5E7EB]">Esc</strong>) to stop wiring, or click any part for <strong className="text-[#E5E7EB]">Rotate / Delete</strong>.</span>
           </div>
           <div className="flex items-start gap-2">
             <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#34D399]" />
@@ -1477,7 +1438,7 @@ function WorkspacePropertiesView() {
           </div>
           <div className="flex items-start gap-2">
             <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FBBF24]" />
-            <span><strong className="text-[#E5E7EB]">Top Bar:</strong> Switch <strong className="text-[#E5E7EB]">Light / Dark</strong> mode, open <strong className="text-[#E5E7EB]">Projects</strong> (IndexedDB), or inspect waves in <strong className="text-[#E5E7EB]">Instruments</strong>.</span>
+            <span><strong className="text-[#E5E7EB]">Top Bar:</strong> Open <strong className="text-[#E5E7EB]">Guide</strong> (<strong className="text-[#E5E7EB]">?</strong>), toggle <strong className="text-[#E5E7EB]">Light / Dark</strong> mode, manage <strong className="text-[#E5E7EB]">Projects</strong>, or view <strong className="text-[#E5E7EB]">Instruments</strong>.</span>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5 pt-1">
@@ -1488,6 +1449,15 @@ function WorkspacePropertiesView() {
             Try 7474 FF
           </Button>
         </div>
+        <Button
+          variant="outline"
+          size="xs"
+          className="w-full"
+          onClick={() => setUserGuideOpen(true)}
+        >
+          <BookOpen className="h-3 w-3 text-[#38BDF8]" />
+          Open Full User Guide (?)
+        </Button>
       </section>
 
       <section className="space-y-2">

@@ -76,6 +76,7 @@ interface UiStoreState {
   activeTool: WorkspaceTool;
   zoom: number;
   newProjectDialogOpen: boolean;
+  userGuideOpen: boolean;
 
   setActiveRoute: (route: AppRoute) => void;
   setTheme: (theme: UiTheme) => void;
@@ -114,6 +115,8 @@ interface UiStoreState {
   zoomOut: () => void;
   resetZoom: () => void;
   setNewProjectDialogOpen: (open: boolean) => void;
+  setUserGuideOpen: (open: boolean) => void;
+  toggleUserGuide: () => void;
 }
 
 const DEFAULT_EXPANDED: Record<ComponentCategoryId, boolean> = {
@@ -162,6 +165,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   activeTool: "select",
   zoom: 100,
   newProjectDialogOpen: false,
+  userGuideOpen: false,
 
   setActiveRoute: (route) => set({ activeRoute: route }),
 
@@ -380,4 +384,6 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   resetZoom: () => set({ zoom: 100 }),
 
   setNewProjectDialogOpen: (open) => set({ newProjectDialogOpen: open }),
+  setUserGuideOpen: (open) => set({ userGuideOpen: open }),
+  toggleUserGuide: () => set((state) => ({ userGuideOpen: !state.userGuideOpen })),
 }));

@@ -6,6 +6,7 @@ import { PropertiesInspector } from "../components/panels/PropertiesInspector";
 import { WorkspaceCanvas } from "../components/panels/WorkspaceCanvas";
 import { SimulationPanel } from "../components/panels/SimulationPanel";
 import { NewProjectDialog } from "../components/common/Dialog";
+import { UserGuideDialog } from "../components/common/UserGuideDialog";
 import { Button } from "../components/common/Button";
 import { useProjectPersistence } from "../features/projects/hooks/useProjectPersistence";
 import { useHashRoute } from "../hooks/useHashRoute";
@@ -64,6 +65,8 @@ export function App() {
   const setActiveWireSource = useUiStore((s) => s.setActiveWireSource);
   const newProjectDialogOpen = useUiStore((s) => s.newProjectDialogOpen);
   const setNewProjectDialogOpen = useUiStore((s) => s.setNewProjectDialogOpen);
+  const userGuideOpen = useUiStore((s) => s.userGuideOpen);
+  const setUserGuideOpen = useUiStore((s) => s.setUserGuideOpen);
 
   const newProject = useCircuitStore((s) => s.newProject);
   const appendLog = useSimulationStore((s) => s.appendLog);
@@ -197,6 +200,12 @@ export function App() {
         open={newProjectDialogOpen}
         onClose={() => setNewProjectDialogOpen(false)}
         onCreate={handleCreateProject}
+      />
+
+      <UserGuideDialog
+        open={userGuideOpen}
+        onClose={() => setUserGuideOpen(false)}
+        onNavigate={navigate}
       />
     </div>
   );

@@ -26,6 +26,7 @@ beforeEach(() => {
     highlightedUnit: null,
     zoom: 100,
     activeTool: "select",
+    userGuideOpen: false,
   });
 });
 
@@ -205,5 +206,46 @@ describe("DEVL Milestone 1 Dashboard", () => {
     const darkBtn = screen.getByRole("button", { name: "Switch to Dark Mode" });
     fireEvent.click(darkBtn);
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("stops wire drawing cleanly on double-click without spawning a Logic Probe", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Place Toggle Switch" }));
+    const [sw] = useCircuitStore.getState().project.components;
+    const svg = screen.getByTestId("schematic-svg");
+    const srcHit = svg.querySelector(`[data-pin-id="${sw.pins[0].id}"] circle.cursor-crosshair`);
+    expect(srcHit).toBeTruthy();
+    if (srcHit) fireEvent.click(srcHit);
+    expect(useUiStore.getState().activeWireSource).not.toBeNull();
+
+    const viewport = screen.getByTestId("workspace-viewport");
+    fireEvent.doubleClick(viewport, { clientX: 400, clientY: 260 });
+
+    expect(useUiStore.getState().activeWireSource).toBeNull();
+    expect(useCircuitStore.getState().project.components).toHaveLength(1);
+    expect(
+      useCircuitStore.getState().project.components.some((c) => c.type === "output-probe"),
+    ).toBe(false);
+    expect(screen.getByRole("status")).toHaveTextContent(/Wire stopped/i);
+  });
+
+  it("opens the User Guide from the top bar and ? shortcut and switches tabs", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Open User Guide" }));
+    const dialog = screen.getByRole("dialog", { name: "DEVL User Guide" });
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Wiring & Editing" }));
+    expect(within(dialog).getByText(/No stray probes are automatically spawned/i)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Shortcuts & Tips" }));
+    expect(within(dialog).getByText(/Stop active wire drawing cleanly/i)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("dialog", { name: "DEVL User Guide" })).not.toBeInTheDocument();
+
+    // Reopen via keyboard shortcut "?"
+    fireEvent.keyDown(window, { key: "?" });
+    expect(screen.getByRole("dialog", { name: "DEVL User Guide" })).toBeInTheDocument();
   });
 });

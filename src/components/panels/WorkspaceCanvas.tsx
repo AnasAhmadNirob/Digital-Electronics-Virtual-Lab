@@ -134,12 +134,33 @@ export function WorkspaceCanvas(_props: WorkspaceCanvasProps) {
     position: Position;
   } | null>(null);
   const [bendOrientation, setBendOrientation] = useState<BendOrientation | null>(null);
+  const [wireStoppedNotice, setWireStoppedNotice] = useState<string | null>(null);
 
+  const wireNoticeTimerRef = useRef<number | null>(null);
   const panOriginRef = useRef<{ x: number; y: number; startPanX: number; startPanY: number } | null>(
     null,
   );
   const dragMoveRef = useRef<DragMoveState | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  const flashWireNotice = (message: string) => {
+    setWireStoppedNotice(message);
+    if (wireNoticeTimerRef.current !== null) {
+      window.clearTimeout(wireNoticeTimerRef.current);
+    }
+    wireNoticeTimerRef.current = window.setTimeout(() => {
+      setWireStoppedNotice(null);
+      wireNoticeTimerRef.current = null;
+    }, 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (wireNoticeTimerRef.current !== null) {
+        window.clearTimeout(wireNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const isSchematic = project.mode === "schematic";
   const scale = zoom / 100;
@@ -1006,30 +1027,15 @@ export function WorkspaceCanvas(_props: WorkspaceCanvasProps) {
             setBendOrientation(null);
             return;
           }
-          // Double-clicking open canvas terminates the wire right at that point by attaching
-          // a real Logic Probe endpoint (pin offset -40, 0 lands exactly on the clicked point).
-          const world = toWorld(event.clientX, event.clientY);
-          if (world) {
-            const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
-            const endpoint = addComponent("output-probe", { x: snapped.x + 40, y: snapped.y });
-            if (endpoint) {
-              const result = addWire(
-                activeWireSource,
-                { componentId: endpoint.id, pinId: endpoint.pins[0].id },
-                activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
-              );
-              if (result.ok) {
-                selectComponents([endpoint.id], false);
-                appendLog(
-                  "info",
-                  "WIRE",
-                  `Ended wire at (${snapped.x}, ${snapped.y}) with probe ${endpoint.name}.`,
-                );
-              }
-            }
-          }
+          // Double-clicking open canvas stops wire drawing cleanly without spawning stray probes.
           setActiveWireSource(null);
           setBendOrientation(null);
+          flashWireNotice("Wire stopped — click a pin to connect (or drag a Probe to measure).");
+          appendLog(
+            "info",
+            "WIRE",
+            "Stopped wire drawing cleanly. Click a destination pin to connect, or drag a Logic Probe from Outputs to measure a signal.",
+          );
         }}
         onMouseMove={handleViewportMouseMove}
         onMouseUp={finalizePointer}
@@ -1347,13 +1353,25 @@ export function WorkspaceCanvas(_props: WorkspaceCanvasProps) {
                 onClick={() => {
                   setActiveWireSource(null);
                   setBendOrientation(null);
+                  flashWireNotice("Wire stopped.");
                 }}
-                title="Stop wire (Double-click, Esc, or right-click)"
+                title="Stop wire drawing (Double-click canvas, Esc, or right-click)"
                 className="rounded-[3px] border border-[#F43F5E]/40 bg-[#F43F5E]/12 px-1.5 py-0.5 text-[9.5px] text-[#FDA4AF] hover:bg-[#F43F5E]/20"
               >
-                Stop (Dbl-click)
+                Stop Wire
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Brief confirmation pill when wire drawing is stopped */}
+        {isSchematic && !activeWireSource && wireStoppedNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-[6px] border border-[#38BDF8]/45 bg-[#131C2E]/95 px-3 py-1 font-mono text-[10px] text-[#BAE6FD] shadow-[0_6px_20px_rgba(0,0,0,0.4)]"
+          >
+            {wireStoppedNotice}
           </div>
         )}
 
