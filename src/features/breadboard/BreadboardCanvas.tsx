@@ -25,11 +25,21 @@ import type { CircuitComponent, LogicValue, Position } from "../../types";
 import { DEVL_DRAG_MIME } from "../../components/panels/WorkspaceCanvas";
 
 const LOGIC_COLOR: Record<LogicValue, string> = {
-  1: "#22C55E",
+  1: "#10B981",
   0: "#64748B",
   X: "#F59E0B",
-  Z: "#3B82F6",
+  Z: "#38BDF8",
 };
+
+const JUMPER_PALETTE = [
+  "#38BDF8",
+  "#10B981",
+  "#F59E0B",
+  "#F43F5E",
+  "#A78BFA",
+  "#2DD4BF",
+  "#FB923C",
+] as const;
 
 export interface BreadboardCanvasProps {
   zoom: number;
@@ -162,7 +172,9 @@ export function BreadboardCanvas({
         appendLog("info", "JUMPER", `Started jumper at ${formatHoleLabel(hole)}. Click destination hole.`);
         return;
       }
-      const res = addBreadboardJumper(activeJumperSourceHoleId, hole.id);
+      const nextColor =
+        JUMPER_PALETTE[project.breadboard.jumpers.length % JUMPER_PALETTE.length];
+      const res = addBreadboardJumper(activeJumperSourceHoleId, hole.id, nextColor);
       if (!res.ok) {
         appendLog("warn", "JUMPER", res.error ?? "Invalid jumper connection.");
         return;

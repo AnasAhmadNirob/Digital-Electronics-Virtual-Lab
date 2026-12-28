@@ -55,11 +55,14 @@ const PIN_DIR_META: Record<PinDirection, { label: string; dotClass: string }> = 
 };
 
 const WIRE_COLORS = [
-  { label: "Slate", value: "#64748B" },
+  { label: "Slate", value: "#7C8EA8" },
+  { label: "Sky", value: "#38BDF8" },
   { label: "Blue", value: "#3B82F6" },
-  { label: "Green", value: "#22C55E" },
+  { label: "Emerald", value: "#10B981" },
   { label: "Amber", value: "#F59E0B" },
-  { label: "Red", value: "#EF4444" },
+  { label: "Orange", value: "#FB923C" },
+  { label: "Rose", value: "#F43F5E" },
+  { label: "Violet", value: "#A78BFA" },
 ] as const;
 
 const LOGIC_LEGEND = [
@@ -995,6 +998,25 @@ function SelectedWireView({ wire }: { wire: Wire }) {
             })}
           </div>
         </div>
+        <div className="flex items-center justify-between border-t border-[#1E2937] pt-2 text-[10px]">
+          <span className="font-mono text-[#94A3B8]">
+            {wire.waypoints && wire.waypoints.length > 0
+              ? `${wire.waypoints.length} custom bend${wire.waypoints.length === 1 ? "" : "s"}`
+              : "Auto-routed path"}
+          </span>
+          {wire.waypoints && wire.waypoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => updateWire(wire.id, { waypoints: null })}
+              className="rounded-[3px] border border-[#38BDF8]/40 bg-[#38BDF8]/12 px-1.5 py-0.5 font-mono text-[9px] text-[#7DD3FC] hover:bg-[#38BDF8]/20"
+            >
+              Auto-Route
+            </button>
+          )}
+        </div>
+        <p className="text-[9.5px] text-[#64748B]">
+          Double-click any wire segment on the canvas to insert a bend handle, or drag handles to reshape.
+        </p>
       </div>
 
       {net && (

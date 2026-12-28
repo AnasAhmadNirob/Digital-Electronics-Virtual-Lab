@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { BottomPanelTab, ComponentCategoryId, PinReference } from "../types";
+import type { BottomPanelTab, ComponentCategoryId, PinReference, Position } from "../types";
 import { loadUiPreferences, saveUiPreferences } from "../services/storageService";
 
 export type AppRoute = "workbench" | "projects" | "instruments" | "library" | "roadmap";
@@ -61,6 +61,7 @@ interface UiStoreState {
   selectedComponentIds: string[];
   selectedWireIds: string[];
   activeWireSource: PinReference | null;
+  activeWireWaypoints: Position[];
   hoveredPin: PinReference | null;
   inspectedPin: { componentId: string; pinNumber: number } | null;
   highlightedUnit: { componentId: string; unitId: string } | null;
@@ -92,6 +93,8 @@ interface UiStoreState {
   selectWires: (ids: readonly string[], additive?: boolean) => void;
   clearSelection: () => void;
   setActiveWireSource: (ref: PinReference | null) => void;
+  addActiveWireWaypoint: (point: Position) => void;
+  popActiveWireWaypoint: () => void;
   setHoveredPin: (ref: PinReference | null) => void;
   setInspectedPin: (ref: { componentId: string; pinNumber: number } | null) => void;
   setHighlightedUnit: (ref: { componentId: string; unitId: string } | null) => void;
@@ -141,6 +144,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
   selectedComponentIds: [],
   selectedWireIds: [],
   activeWireSource: null,
+  activeWireWaypoints: [],
   hoveredPin: null,
   inspectedPin: null,
   highlightedUnit: null,
@@ -287,7 +291,21 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
       selectedHoleId: null,
     }),
 
-  setActiveWireSource: (ref) => set({ activeWireSource: ref }),
+  setActiveWireSource: (ref) => set({ activeWireSource: ref, activeWireWaypoints: [] }),
+  addActiveWireWaypoint: (point) =>
+    set((state) => {
+      const last = state.activeWireWaypoints[state.activeWireWaypoints.length - 1];
+      if (last && Math.abs(last.x - point.x) < 1 && Math.abs(last.y - point.y) < 1) {
+        return state;
+      }
+      return {
+        activeWireWaypoints: [...state.activeWireWaypoints, { x: point.x, y: point.y }],
+      };
+    }),
+  popActiveWireWaypoint: () =>
+    set((state) => ({
+      activeWireWaypoints: state.activeWireWaypoints.slice(0, -1),
+    })),
   setHoveredPin: (ref) => set({ hoveredPin: ref }),
   setInspectedPin: (ref) => set({ inspectedPin: ref }),
   setHighlightedUnit: (ref) => set({ highlightedUnit: ref }),
@@ -321,6 +339,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
     set((state) => ({
       activeTool: tool,
       activeWireSource: tool === "wire" ? state.activeWireSource : null,
+      activeWireWaypoints: tool === "wire" ? state.activeWireWaypoints : [],
     })),
 
   setZoom: (zoom) => {

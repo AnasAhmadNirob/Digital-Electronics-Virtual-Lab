@@ -32,12 +32,12 @@ interface TopNavBarProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-const NAV_ITEMS: readonly { id: AppRoute; label: string }[] = [
-  { id: "workbench", label: "Workbench" },
-  { id: "projects", label: "Projects" },
-  { id: "instruments", label: "Instruments" },
-  { id: "library", label: "Catalog" },
-  { id: "roadmap", label: "Roadmap" },
+const NAV_ITEMS: readonly { id: AppRoute; label: string; accent: string }[] = [
+  { id: "workbench", label: "Workbench", accent: "#38BDF8" },
+  { id: "projects", label: "Projects", accent: "#2DD4BF" },
+  { id: "instruments", label: "Instruments", accent: "#A78BFA" },
+  { id: "library", label: "Catalog", accent: "#FBBF24" },
+  { id: "roadmap", label: "Roadmap", accent: "#34D399" },
 ];
 
 export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
@@ -314,7 +314,10 @@ export function TopNavBar({ activeRoute, onNavigate }: TopNavBarProps) {
             >
               {item.label}
               {isActive && (
-                <span className="absolute right-1.5 bottom-0 left-1.5 h-[2px] bg-[#3B82F6]" />
+                <span
+                  className="absolute right-1.5 bottom-0 left-1.5 h-[2.5px] rounded-full"
+                  style={{ backgroundColor: item.accent }}
+                />
               )}
             </button>
           );

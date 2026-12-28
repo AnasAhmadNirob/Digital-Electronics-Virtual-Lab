@@ -96,6 +96,47 @@ describe("Rotation & pin positioning", () => {
       expect(horiz || vert).toBe(true);
     }
   });
+
+  it("routes manual bend waypoints orthogonally and persists/clears them cleanly", () => {
+    const pts = buildOrthogonalPoints(
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      "right",
+      "left",
+      [
+        { x: 60, y: -80 },
+        { x: 140, y: -80 },
+      ],
+    );
+    expect(pts[0]).toEqual({ x: 0, y: 0 });
+    expect(pts[pts.length - 1]).toEqual({ x: 200, y: 0 });
+    expect(pts.some((p) => p.x === 60 && p.y === -80)).toBe(true);
+    expect(pts.some((p) => p.x === 140 && p.y === -80)).toBe(true);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const horiz = Math.abs(pts[i].y - pts[i + 1].y) < 0.01;
+      const vert = Math.abs(pts[i].x - pts[i + 1].x) < 0.01;
+      expect(horiz || vert).toBe(true);
+    }
+
+    const store = useCircuitStore.getState();
+    const sw = store.addComponent("input-toggle", { x: -120, y: 0 });
+    const gate = store.addComponent("gate-not", { x: 120, y: 0 });
+    if (!sw || !gate) return;
+
+    const added = store.addWire(
+      { componentId: sw.id, pinId: sw.pins[0].id },
+      { componentId: gate.id, pinId: gate.pins[0].id },
+      [{ x: 0, y: -60 }],
+    );
+    expect(added.ok).toBe(true);
+    expect(added.wire?.waypoints).toEqual([{ x: 0, y: -60 }]);
+
+    if (added.wire) {
+      store.updateWire(added.wire.id, { waypoints: null });
+      const cleared = useCircuitStore.getState().project.wires.find((w) => w.id === added.wire!.id);
+      expect(cleared?.waypoints).toBeUndefined();
+    }
+  });
 });
 
 describe("Placement, mutation isolation, and deletion", () => {

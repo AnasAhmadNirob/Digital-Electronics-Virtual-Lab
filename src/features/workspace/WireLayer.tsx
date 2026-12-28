@@ -5,10 +5,10 @@ import { buildOrthogonalPoints, pointsToSvgPath, polylineLabelAnchor, type PinSi
 import { pinKey } from "./netModel";
 
 const NET_LOGIC_COLOR: Record<LogicValue, string> = {
-  1: "#22C55E",
+  1: "#10B981",
   0: "#64748B",
   X: "#F59E0B",
-  Z: "#3B82F6",
+  Z: "#38BDF8",
 };
 
 export interface WireLayerProps {
@@ -16,12 +16,16 @@ export interface WireLayerProps {
   wires: readonly Wire[];
   selectedWireIds: readonly string[];
   activeWireSource: PinReference | null;
+  activeWireWaypoints: readonly Position[];
   hoveredPin: PinReference | null;
   previewEnd: Position | null;
   previewInvalid: boolean;
+  draggingBend?: { wireId: string; index: number; position: Position } | null;
   netValues?: Readonly<Record<string, LogicValue>>;
   conflictedNetIds?: readonly string[];
   onWireClick: (event: MouseEvent<SVGPathElement>, wireId: string) => void;
+  onWireDoubleClick?: (event: MouseEvent<SVGPathElement>, wireId: string) => void;
+  onBendMouseDown?: (event: MouseEvent<SVGCircleElement>, wireId: string, index: number) => void;
 }
 
 function guessEndSide(start: Position, end: Position): PinSide {
@@ -38,12 +42,16 @@ export function WireLayer({
   wires,
   selectedWireIds,
   activeWireSource,
+  activeWireWaypoints,
   hoveredPin,
   previewEnd,
   previewInvalid,
+  draggingBend = null,
   netValues,
   conflictedNetIds,
   onWireClick,
+  onWireDoubleClick,
+  onBendMouseDown,
 }: WireLayerProps) {
   const selectedWireSet = new Set(selectedWireIds);
   const conflictSet = new Set(conflictedNetIds ?? []);
@@ -63,7 +71,7 @@ export function WireLayer({
     pinWireDegree.set(tk, (pinWireDegree.get(tk) ?? 0) + 1);
   }
 
-  // Compute live preview wire path when actively drawing a wire.
+  // Compute live preview wire path (including any manually dropped bend waypoints).
   let previewPath: string | null = null;
   if (activeWireSource && previewEnd) {
     const srcComp = components.find((c) => c.id === activeWireSource.componentId);
@@ -79,7 +87,13 @@ export function WireLayer({
           targetSide = dstAnchor.side;
         }
       }
-      const pts = buildOrthogonalPoints(srcAnchor.position, targetPos, srcAnchor.side, targetSide);
+      const pts = buildOrthogonalPoints(
+        srcAnchor.position,
+        targetPos,
+        srcAnchor.side,
+        targetSide,
+        activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+      );
       previewPath = pointsToSvgPath(pts);
     }
   }
@@ -95,12 +109,19 @@ export function WireLayer({
         const dstAnchor = getPinWorldAnchor(dstComp, wire.target.pinId);
         if (!srcAnchor || !dstAnchor) return null;
 
+        const liveWaypoints =
+          draggingBend && draggingBend.wireId === wire.id && wire.waypoints
+            ? wire.waypoints.map((wp, idx) =>
+                idx === draggingBend.index ? draggingBend.position : wp,
+              )
+            : wire.waypoints;
+
         const points = buildOrthogonalPoints(
           srcAnchor.position,
           dstAnchor.position,
           srcAnchor.side,
           dstAnchor.side,
-          wire.waypoints,
+          liveWaypoints,
         );
         const d = pointsToSvgPath(points);
         const isSelected = selectedWireSet.has(wire.id);
@@ -108,24 +129,38 @@ export function WireLayer({
         const isConflicted = wire.netId !== undefined && conflictSet.has(wire.netId);
         const simNetVal = wire.netId !== undefined ? netValues?.[wire.netId] : undefined;
         const strokeColor = isSelected
-          ? "#3B82F6"
+          ? "#38BDF8"
           : isConflicted
-            ? "#EF4444"
+            ? "#F43F5E"
             : simNetVal !== undefined
               ? NET_LOGIC_COLOR[simNetVal]
               : isSameNet
                 ? "#60A5FA"
-                : wire.color ?? "#64748B";
+                : wire.color ?? "#7C8EA8";
         const labelAnchor = wire.label ? polylineLabelAnchor(points) : null;
+        const showGlow = isSelected || isConflicted || simNetVal === 1 || isSameNet;
 
         return (
           <g key={wire.id} data-wire-id={wire.id}>
-            {/* Dark separation halo so crossing wires remain legible */}
+            {/* Subtle luminous glow for live HIGH, selected, or conflicted wires */}
+            {showGlow && (
+              <path
+                d={d}
+                fill="none"
+                stroke={strokeColor}
+                strokeOpacity={isSelected ? 0.34 : 0.22}
+                strokeWidth={isSelected ? 8 : 6}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                pointerEvents="none"
+              />
+            )}
+            {/* Dark separation halo so crossing wires remain crisp */}
             <path
               d={d}
               fill="none"
-              stroke="#0B0F14"
-              strokeWidth={isSelected ? 6 : 4.5}
+              stroke="#0C1220"
+              strokeWidth={isSelected ? 5.8 : 4.4}
               strokeLinejoin="round"
               strokeLinecap="round"
               pointerEvents="none"
@@ -135,44 +170,64 @@ export function WireLayer({
               d={d}
               fill="none"
               stroke={strokeColor}
-              strokeWidth={isSelected ? 2.6 : isSameNet || isConflicted ? 2.2 : 1.9}
+              strokeWidth={isSelected ? 2.8 : isSameNet || isConflicted ? 2.4 : 2.1}
               strokeDasharray={isConflicted ? "5 3" : simNetVal === "Z" ? "3 3" : undefined}
               strokeLinejoin="round"
               strokeLinecap="round"
               pointerEvents="none"
             />
-            {/* Wide invisible hit target for easy click selection */}
+            {/* Wide invisible hit target for easy click selection & double-click bend insertion */}
             <path
               d={d}
               fill="none"
               stroke="transparent"
-              strokeWidth="12"
+              strokeWidth="13"
               strokeLinejoin="round"
               strokeLinecap="round"
               className="cursor-pointer"
               onClick={(e) => onWireClick(e, wire.id)}
+              onDoubleClick={(e) => onWireDoubleClick?.(e, wire.id)}
             >
               <title>
-                {wire.label ? `${wire.label} — ` : ""}Wire (click to select)
+                {wire.label ? `${wire.label} — ` : ""}Click to select · Double-click to add a bend
               </title>
             </path>
+            {/* Draggable bend waypoint handles on selected wires */}
+            {isSelected &&
+              liveWaypoints &&
+              liveWaypoints.map((wp, idx) => (
+                <circle
+                  key={`${wire.id}-bend-${idx}`}
+                  data-bend-handle={`${wire.id}:${idx}`}
+                  cx={wp.x}
+                  cy={wp.y}
+                  r="5.2"
+                  fill="#0C1220"
+                  stroke="#38BDF8"
+                  strokeWidth="2"
+                  className="cursor-move"
+                  onMouseDown={(e) => onBendMouseDown?.(e, wire.id, idx)}
+                >
+                  <title>Drag to move bend #{idx + 1}</title>
+                </circle>
+              ))}
             {wire.label && labelAnchor && (
               <g pointerEvents="none">
                 <rect
-                  x={labelAnchor.x - wire.label.length * 3.1 - 4}
+                  x={labelAnchor.x - wire.label.length * 3.1 - 5}
                   y={labelAnchor.y - 8}
-                  width={wire.label.length * 6.2 + 8}
-                  height="14"
-                  rx="2"
-                  fill="#0B0F14"
-                  stroke={isSelected ? "#3B82F6" : "#263342"}
-                  strokeWidth="0.9"
+                  width={wire.label.length * 6.2 + 10}
+                  height="15"
+                  rx="3"
+                  fill="#0C1220"
+                  stroke={isSelected ? "#38BDF8" : "#2B3B55"}
+                  strokeWidth="1"
                 />
                 <text
                   x={labelAnchor.x}
-                  y={labelAnchor.y + 2}
+                  y={labelAnchor.y + 2.5}
                   textAnchor="middle"
-                  fill={isSelected ? "#93C5FD" : "#CBD5E1"}
+                  fill={isSelected ? "#7DD3FC" : "#E2E8F0"}
                   fontSize="8.5"
                   fontFamily="ui-monospace, monospace"
                 >
@@ -198,27 +253,43 @@ export function WireLayer({
               key={`j-${key}`}
               cx={anchor.position.x}
               cy={anchor.position.y}
-              r="4.2"
-              fill="#3B82F6"
-              stroke="#0B0F14"
-              strokeWidth="1"
+              r="4.4"
+              fill="#38BDF8"
+              stroke="#0C1220"
+              strokeWidth="1.2"
               pointerEvents="none"
             />
           );
         })}
 
-      {/* Active Wire Drawing Preview */}
+      {/* Active Wire Drawing Preview + Dropped Bend Waypoints */}
       {previewPath && (
-        <path
-          d={previewPath}
-          fill="none"
-          stroke={previewInvalid ? "#EF4444" : "#3B82F6"}
-          strokeWidth="2"
-          strokeDasharray="5 4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          pointerEvents="none"
-        />
+        <g pointerEvents="none">
+          <path
+            d={previewPath}
+            fill="none"
+            stroke={previewInvalid ? "#F43F5E" : "#38BDF8"}
+            strokeOpacity="0.28"
+            strokeWidth="6"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <path
+            d={previewPath}
+            fill="none"
+            stroke={previewInvalid ? "#F43F5E" : "#38BDF8"}
+            strokeWidth="2.2"
+            strokeDasharray="6 4"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          {activeWireWaypoints.map((wp, idx) => (
+            <g key={`active-bend-${idx}`}>
+              <circle cx={wp.x} cy={wp.y} r="4.5" fill="#0C1220" stroke="#38BDF8" strokeWidth="1.8" />
+              <circle cx={wp.x} cy={wp.y} r="1.8" fill="#7DD3FC" />
+            </g>
+          ))}
+        </g>
       )}
     </g>
   );

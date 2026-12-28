@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useCircuitStore } from "../store/circuitStore";
+import { useProjectStore } from "../store/projectStore";
 import { useSimulationStore } from "../store/simulationStore";
 import { useUiStore } from "../store/uiStore";
 
@@ -23,16 +24,30 @@ export function useKeyboardShortcuts(): void {
 
       if (mod && key === "s") {
         event.preventDefault();
-        const result = useCircuitStore.getState().saveDraft();
-        useSimulationStore
-          .getState()
-          .appendLog(
-            result.ok ? "info" : "error",
-            "PROJECT",
-            result.ok
-              ? "Project draft saved to local storage (IndexedDB project library arrives in Milestone 8)."
-              : result.error ?? "Failed to save draft.",
-          );
+        const ps = useProjectStore.getState();
+        const currentProj = useCircuitStore.getState().project;
+        if (ps.storageAvailable) {
+          void ps.saveProjectNow(currentProj, { force: true }).then((res) => {
+            useSimulationStore
+              .getState()
+              .appendLog(
+                res.ok ? "info" : "error",
+                "STORAGE",
+                res.ok ? `Saved "${currentProj.name}" to IndexedDB.` : res.error,
+              );
+          });
+        } else {
+          const result = useCircuitStore.getState().saveDraft();
+          useSimulationStore
+            .getState()
+            .appendLog(
+              result.ok ? "info" : "error",
+              "PROJECT",
+              result.ok
+                ? "Project draft saved to local storage (IndexedDB unavailable)."
+                : result.error ?? "Failed to save draft.",
+            );
+        }
         return;
       }
 
@@ -133,6 +148,9 @@ export function useKeyboardShortcuts(): void {
               `Rotated ${ui.selectedComponentIds.length} component(s) 90° ${event.shiftKey ? "CCW" : "CW"}.`,
             );
         }
+      } else if (key === "backspace" && ui.activeWireSource && ui.activeWireWaypoints.length > 0) {
+        event.preventDefault();
+        ui.popActiveWireWaypoint();
       } else if (key === "delete" || key === "backspace") {
         if (circuit.project.mode === "breadboard" && ui.selectedJumperId) {
           event.preventDefault();

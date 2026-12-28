@@ -28,6 +28,18 @@ import { Button } from "../common/Button";
 import { DEVL_DRAG_MIME } from "./WorkspaceCanvas";
 import { cn } from "../../utils/cn";
 
+const CATEGORY_ACCENT: Record<string, string> = {
+  power: "#F43F5E",
+  inputs: "#38BDF8",
+  gates: "#A78BFA",
+  "ttl-ics": "#818CF8",
+  "flip-flops": "#E879F9",
+  "registers-counters": "#22D3EE",
+  outputs: "#34D399",
+  passive: "#FBBF24",
+  instruments: "#2DD4BF",
+};
+
 interface ComponentLibraryProps {
   onItemSelected?: () => void;
 }
@@ -169,7 +181,7 @@ export function ComponentLibrary({ onItemSelected }: ComponentLibraryProps) {
                 type="button"
                 onClick={() => toggleCategory(category.id)}
                 aria-expanded={isOpen}
-                className="flex w-full items-center justify-between px-2.5 py-2 text-left hover:bg-[#151D27] transition-colors"
+                className="flex w-full items-center justify-between px-2.5 py-2 text-left hover:bg-[#182338] transition-colors"
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   <ChevronRight
@@ -178,11 +190,15 @@ export function ComponentLibrary({ onItemSelected }: ComponentLibraryProps) {
                       isOpen && "rotate-90",
                     )}
                   />
-                  <span className="truncate text-[11px] font-medium text-[#E5E7EB]">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: CATEGORY_ACCENT[category.id] ?? "#38BDF8" }}
+                  />
+                  <span className="truncate text-[11px] font-medium text-[#F1F5F9]">
                     {category.label}
                   </span>
                 </div>
-                <span className="ml-2 shrink-0 font-mono text-[10px] text-[#64748B] tabular-nums">
+                <span className="ml-2 shrink-0 font-mono text-[10px] text-[#94A3B8] tabular-nums">
                   {items.length}
                 </span>
               </button>
@@ -215,7 +231,13 @@ export function ComponentLibrary({ onItemSelected }: ComponentLibraryProps) {
                           aria-pressed={selected}
                           className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1.5 text-left"
                         >
-                          <div className="flex h-8 w-11 shrink-0 items-center justify-center rounded-[3px] border border-[#263342] bg-[#0B0F14] text-[#CBD5E1]">
+                          <div
+                            className="flex h-8 w-11 shrink-0 items-center justify-center rounded-[4px] border bg-[#0C1220]"
+                            style={{
+                              borderColor: `${CATEGORY_ACCENT[category.id] ?? "#38BDF8"}45`,
+                              color: CATEGORY_ACCENT[category.id] ?? "#CBD5E1",
+                            }}
+                          >
                             <ComponentSymbol
                               symbolKey={def.symbolKey}
                               model={def.model}

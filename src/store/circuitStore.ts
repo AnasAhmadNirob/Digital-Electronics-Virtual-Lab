@@ -130,8 +130,11 @@ interface CircuitStoreState {
   ) => void;
 
   // Wiring & nets
-  addWire: (source: PinReference, target: PinReference) => AddWireResult;
-  updateWire: (id: string, patch: { label?: string; color?: string }) => void;
+  addWire: (source: PinReference, target: PinReference, waypoints?: Position[]) => AddWireResult;
+  updateWire: (
+    id: string,
+    patch: { label?: string; color?: string; waypoints?: Position[] | null },
+  ) => void;
   deleteWire: (id: string) => boolean;
   deleteNet: (netId: string) => boolean;
   renameNet: (netId: string, name: string) => void;
@@ -415,7 +418,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     });
   },
 
-  addWire: (source, target) => {
+  addWire: (source, target, waypoints) => {
     const { project, past } = get();
     const check = canConnectPins(project.components, project.wires, source, target);
     if (!check.ok) {
@@ -423,10 +426,15 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     }
 
     const prev = takeProjectSnapshot(project);
+    const cleanedWaypoints =
+      waypoints && waypoints.length > 0
+        ? waypoints.map((pt) => ({ x: Math.round(pt.x), y: Math.round(pt.y) }))
+        : undefined;
     const wire: Wire = {
       id: createId("wire"),
       source: { componentId: source.componentId, pinId: source.pinId },
       target: { componentId: target.componentId, pinId: target.pinId },
+      ...(cleanedWaypoints ? { waypoints: cleanedWaypoints } : {}),
     };
 
     const connectivity = rebuildNets(
@@ -461,7 +469,16 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     if (!target) return;
     const nextLabel = patch.label !== undefined ? patch.label.trim() : target.label;
     const nextColor = patch.color !== undefined ? patch.color : target.color;
-    if (nextLabel === target.label && nextColor === target.color) return;
+    const nextWaypoints =
+      patch.waypoints !== undefined
+        ? patch.waypoints && patch.waypoints.length > 0
+          ? patch.waypoints.map((pt) => ({ x: Math.round(pt.x), y: Math.round(pt.y) }))
+          : undefined
+        : target.waypoints;
+    const waypointsChanged =
+      patch.waypoints !== undefined &&
+      JSON.stringify(nextWaypoints ?? []) !== JSON.stringify(target.waypoints ?? []);
+    if (nextLabel === target.label && nextColor === target.color && !waypointsChanged) return;
 
     const prev = takeProjectSnapshot(project);
     set({
@@ -473,6 +490,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
                 ...w,
                 ...(nextLabel ? { label: nextLabel } : { label: undefined }),
                 ...(nextColor ? { color: nextColor } : { color: undefined }),
+                ...(nextWaypoints ? { waypoints: nextWaypoints } : { waypoints: undefined }),
               }
             : w,
         ),

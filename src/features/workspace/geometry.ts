@@ -167,17 +167,17 @@ export function buildOrthogonalPoints(
     const pts: Position[] = [start];
     for (const wp of waypoints) {
       const prev = pts[pts.length - 1];
-      if (prev.x !== wp.x && prev.y !== wp.y) {
+      if (Math.abs(prev.x - wp.x) > 0.01 && Math.abs(prev.y - wp.y) > 0.01) {
         pts.push({ x: wp.x, y: prev.y });
       }
       pts.push(wp);
     }
     const last = pts[pts.length - 1];
-    if (last.x !== end.x && last.y !== end.y) {
+    if (Math.abs(last.x - end.x) > 0.01 && Math.abs(last.y - end.y) > 0.01) {
       pts.push({ x: last.x, y: end.y });
     }
     pts.push(end);
-    return pts;
+    return dedupeCollinearPoints(pts);
   }
 
   const stubLength = 16;

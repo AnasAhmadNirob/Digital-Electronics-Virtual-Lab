@@ -82,10 +82,12 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const deleteBreadboardJumper = useCircuitStore((s) => s.deleteBreadboardJumper);
 
   const appendLog = useSimulationStore((s) => s.appendLog);
+  const runSimulation = useSimulationStore((s) => s.runSimulation);
   const simResult = useSimulationStore((s) => s.result);
   const externalInputs = useSimulationStore((s) => s.externalInputs);
   const toggleSwitchValue = useSimulationStore((s) => s.toggleSwitchValue);
   const pulseManualClock = useSimulationStore((s) => s.pulseManualClock);
+  const updateWire = useCircuitStore((s) => s.updateWire);
 
   const activeTool = useUiStore((s) => s.activeTool);
   const setActiveTool = useUiStore((s) => s.setActiveTool);
@@ -104,7 +106,9 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const selectWires = useUiStore((s) => s.selectWires);
   const clearSelection = useUiStore((s) => s.clearSelection);
   const activeWireSource = useUiStore((s) => s.activeWireSource);
+  const activeWireWaypoints = useUiStore((s) => s.activeWireWaypoints);
   const setActiveWireSource = useUiStore((s) => s.setActiveWireSource);
+  const addActiveWireWaypoint = useUiStore((s) => s.addActiveWireWaypoint);
   const hoveredPin = useUiStore((s) => s.hoveredPin);
   const setHoveredPin = useUiStore((s) => s.setHoveredPin);
   const inspectedPin = useUiStore((s) => s.inspectedPin);
@@ -123,6 +127,11 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
   const [spacePressed, setSpacePressed] = useState(false);
   const [marquee, setMarquee] = useState<{ start: Position; current: Position } | null>(null);
   const [dropGhost, setDropGhost] = useState<{ type: string; position: Position } | null>(null);
+  const [draggingBend, setDraggingBend] = useState<{
+    wireId: string;
+    index: number;
+    position: Position;
+  } | null>(null);
 
   const panOriginRef = useRef<{ x: number; y: number; startPanX: number; startPanY: number } | null>(
     null,
@@ -243,9 +252,13 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
       return;
     }
 
-    // Clicking empty background cancels wire drawing or starts marquee selection.
+    // Left-clicking empty canvas while wiring drops a snapped bend waypoint!
     if (activeWireSource) {
-      setActiveWireSource(null);
+      const world = toWorld(event.clientX, event.clientY);
+      if (world) {
+        const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
+        addActiveWireWaypoint(snapped);
+      }
       return;
     }
 
@@ -269,6 +282,12 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
         x: panOriginRef.current.startPanX + (event.clientX - panOriginRef.current.x),
         y: panOriginRef.current.startPanY + (event.clientY - panOriginRef.current.y),
       });
+      return;
+    }
+
+    if (draggingBend && world) {
+      const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
+      setDraggingBend({ ...draggingBend, position: snapped });
       return;
     }
 
@@ -297,6 +316,17 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     if (isPanning) {
       setIsPanning(false);
       panOriginRef.current = null;
+    }
+
+    if (draggingBend) {
+      const targetWire = project.wires.find((w) => w.id === draggingBend.wireId);
+      if (targetWire?.waypoints) {
+        const updated = targetWire.waypoints.map((wp, idx) =>
+          idx === draggingBend.index ? draggingBend.position : wp,
+        );
+        updateWire(targetWire.id, { waypoints: updated });
+      }
+      setDraggingBend(null);
     }
 
     if (dragMoveRef.current) {
@@ -429,11 +459,19 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     if (!activeWireSource) {
       setActiveWireSource(ref);
       const label = formatPinRef(project.components, ref);
-      appendLog("info", "WIRE", `Started wire at ${label}. Click a destination pin or press Esc to cancel.`);
+      appendLog(
+        "info",
+        "WIRE",
+        `Started wire at ${label}. Left-click canvas to add bends, click a destination pin to finish, or press Esc to cancel.`,
+      );
       return;
     }
 
-    const result = addWire(activeWireSource, ref);
+    const result = addWire(
+      activeWireSource,
+      ref,
+      activeWireWaypoints.length > 0 ? activeWireWaypoints : undefined,
+    );
     if (!result.ok) {
       appendLog("warn", "WIRE", result.error ?? "Invalid wire connection.");
       return;
@@ -444,7 +482,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     appendLog(
       "info",
       "WIRE",
-      `Connected ${srcLabel} ↔ ${dstLabel}${result.net ? ` on net ${result.net.name}` : ""}.`,
+      `Connected ${srcLabel} ↔ ${dstLabel}${result.net ? ` on net ${result.net.name}` : ""}${activeWireWaypoints.length > 0 ? ` (${activeWireWaypoints.length} bend(s))` : ""}.`,
     );
     setActiveWireSource(null);
     if (result.wire) {
@@ -456,6 +494,74 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
     if (activeTool === "pan" || spacePressed || activeWireSource) return;
     event.stopPropagation();
     selectWires([wireId], event.shiftKey || event.ctrlKey || event.metaKey);
+  };
+
+  const handleWireDoubleClick = (event: MouseEvent<SVGPathElement>, wireId: string) => {
+    if (activeTool === "pan" || spacePressed || activeWireSource) return;
+    event.stopPropagation();
+    const world = toWorld(event.clientX, event.clientY);
+    if (!world) return;
+    const snapped = snapPosition(world, gridSize, project.settings.snapToGrid);
+    const targetWire = project.wires.find((w) => w.id === wireId);
+    if (!targetWire) return;
+    const nextWaypoints = [...(targetWire.waypoints ?? []), snapped];
+    updateWire(wireId, { waypoints: nextWaypoints });
+    selectWires([wireId], false);
+    appendLog("info", "WIRE", "Added bend handle to wire. Drag handle to reshape.");
+  };
+
+  const handleBendMouseDown = (
+    event: MouseEvent<SVGCircleElement>,
+    wireId: string,
+    index: number,
+  ) => {
+    if (event.button !== 0 || activeTool === "pan" || spacePressed) return;
+    event.stopPropagation();
+    const wire = project.wires.find((w) => w.id === wireId);
+    const wp = wire?.waypoints?.[index];
+    if (!wp) return;
+    setDraggingBend({ wireId, index, position: { ...wp } });
+  };
+
+  const loadStarterAndGate = () => {
+    const swA = addComponent("input-toggle", { x: -180, y: -40 });
+    const swB = addComponent("input-toggle", { x: -180, y: 40 });
+    const gate = addComponent("gate-and", { x: -20, y: 0 });
+    const led = addComponent("output-led-green", { x: 140, y: 0 });
+    const gnd = addComponent("power-gnd", { x: 240, y: 60 });
+    if (!swA || !swB || !gate || !led || !gnd) return;
+    addWire({ componentId: swA.id, pinId: swA.pins[0].id }, { componentId: gate.id, pinId: gate.pins[0].id });
+    addWire({ componentId: swB.id, pinId: swB.pins[0].id }, { componentId: gate.id, pinId: gate.pins[1].id });
+    addWire({ componentId: gate.id, pinId: gate.pins[2].id }, { componentId: led.id, pinId: led.pins[0].id });
+    addWire(
+      { componentId: led.id, pinId: led.pins[1].id },
+      { componentId: gnd.id, pinId: gnd.pins[0].id },
+      [{ x: 240, y: 0 }],
+    );
+    const latest = useCircuitStore.getState().project;
+    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
+    appendLog("info", "STARTER", "Loaded AND Gate starter circuit — click switches to toggle inputs!");
+  };
+
+  const loadStarterFlipFlop = () => {
+    const vcc = addComponent("power-vcc", { x: -240, y: -120 });
+    const gnd = addComponent("power-gnd", { x: -240, y: 120 });
+    const swD = addComponent("input-toggle", { x: -220, y: -20 });
+    const pulse = addComponent("input-manual-clock", { x: -220, y: 40 });
+    const ic = addComponent("ttl-7474", { x: 0, y: 0 });
+    const probeQ = addComponent("output-probe", { x: 220, y: -20 });
+    if (!vcc || !gnd || !swD || !pulse || !ic || !probeQ) return;
+    const find = (name: string) => ic.pins.find((p) => p.name === name)!;
+    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("VCC").id }, [{ x: 120, y: -120 }]);
+    addWire({ componentId: gnd.id, pinId: gnd.pins[0].id }, { componentId: ic.id, pinId: find("GND").id });
+    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1PRE").id });
+    addWire({ componentId: vcc.id, pinId: vcc.pins[0].id }, { componentId: ic.id, pinId: find("1CLR").id });
+    addWire({ componentId: swD.id, pinId: swD.pins[0].id }, { componentId: ic.id, pinId: find("1D").id });
+    addWire({ componentId: pulse.id, pinId: pulse.pins[0].id }, { componentId: ic.id, pinId: find("1CLK").id });
+    addWire({ componentId: ic.id, pinId: find("1Q").id }, { componentId: probeQ.id, pinId: probeQ.pins[0].id });
+    const latest = useCircuitStore.getState().project;
+    runSimulation({ components: latest.components, wires: latest.wires, nets: latest.nets, breadboard: latest.breadboard });
+    appendLog("info", "STARTER", "Loaded SN7474N D Flip-Flop demo — toggle D and click Pulse CLK!");
   };
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -840,7 +946,7 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
           if (activeWireSource) e.preventDefault();
         }}
         className={cn(
-          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0B0F14] select-none",
+          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0C1220] select-none",
           (activeTool === "pan" || spacePressed) &&
             (isPanning ? "cursor-grabbing" : "cursor-grab"),
           isSchematic && activeTool === "wire" && !spacePressed && "cursor-crosshair",
@@ -962,12 +1068,16 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
                 wires={project.wires}
                 selectedWireIds={selectedWireIds}
                 activeWireSource={activeWireSource}
+                activeWireWaypoints={activeWireWaypoints}
                 hoveredPin={hoveredPin}
-                previewEnd={rawCursorWorld}
+                previewEnd={cursorWorld ?? rawCursorWorld}
                 previewInvalid={invalidTargetPinKey !== null}
+                draggingBend={draggingBend}
                 netValues={simResult?.netValues}
                 conflictedNetIds={simResult?.conflictedNetIds}
                 onWireClick={handleWireClick}
+                onWireDoubleClick={handleWireDoubleClick}
+                onBendMouseDown={handleBendMouseDown}
               />
 
               {/* Placed Circuit Component Instances */}
@@ -1091,32 +1201,41 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
         {/* Non-blocking Empty Guidance Overlay in Schematic Mode */}
         {isSchematic && project.components.length === 0 && !dropGhost && (
           <div className="pointer-events-none relative z-10 flex flex-col items-center p-4">
-            <div className="pointer-events-auto w-full max-w-[390px] border border-[#263342] bg-[#111821]/92 p-5 text-center">
-              <div className="mx-auto mb-3 flex h-9 w-9 items-center justify-center rounded-[4px] border border-[#263342] bg-[#0B0F14] text-[#3B82F6]">
-                <Layers className="h-4 w-4" />
+            <div className="pointer-events-auto w-full max-w-[440px] rounded-[8px] border border-[#2B3B55] bg-[#131C2E]/95 p-5 text-center shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[8px] border border-[#38BDF8]/40 bg-gradient-to-br from-[#38BDF8]/20 to-[#A78BFA]/20 text-[#38BDF8]">
+                <Layers className="h-5 w-5" />
               </div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#64748B]">
+              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#38BDF8]">
                 Schematic Workspace · Empty
               </div>
-              <h1 className="mt-1.5 text-sm font-semibold text-[#E5E7EB]">
-                Drag a component onto the grid
+              <h1 className="mt-1.5 text-sm font-semibold text-[#F1F5F9]">
+                Build a circuit or launch a starter lab
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                Drag parts from the Component Library, click a pin to wire nets, press{" "}
-                <kbd className="rounded-[2px] border border-[#263342] bg-[#0B0F14] px-1 font-mono text-[10px]">
+                Drag parts from the Component Library, click a pin to wire nets ({" "}
+                <strong className="text-[#7DD3FC]">left-click canvas to bend</strong>), press{" "}
+                <kbd className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1 font-mono text-[10px] text-[#E2E8F0]">
                   R
                 </kbd>{" "}
                 to rotate, and{" "}
-                <kbd className="rounded-[2px] border border-[#263342] bg-[#0B0F14] px-1 font-mono text-[10px]">
+                <kbd className="rounded-[3px] border border-[#2B3B55] bg-[#0C1220] px-1 font-mono text-[10px] text-[#E2E8F0]">
                   Del
                 </kbd>{" "}
-                to remove. Click Run or Step below to evaluate combinational logic.
+                to remove.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <Button variant="primary" size="xs" onClick={() => onNavigate("library")}>
+                <Button variant="primary" size="xs" onClick={loadStarterAndGate}>
+                  Try AND Gate
+                </Button>
+                <Button variant="outline" size="xs" onClick={loadStarterFlipFlop}>
+                  Try 7474 D Flip-Flop
+                </Button>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                <Button variant="ghost" size="xs" onClick={() => onNavigate("library")}>
                   Open Component Catalog
                 </Button>
-                <Button variant="outline" size="xs" onClick={handleOpenWorkspaceProperties}>
+                <Button variant="ghost" size="xs" onClick={handleOpenWorkspaceProperties}>
                   Workspace Settings
                 </Button>
               </div>
@@ -1126,8 +1245,18 @@ export function WorkspaceCanvas({ onNavigate }: WorkspaceCanvasProps) {
 
         {/* Active Wire Mode Banner */}
         {isSchematic && activeWireSource && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-[3px] border border-[#3B82F6]/50 bg-[#111821]/95 px-2.5 py-1 font-mono text-[10px] text-[#93C5FD]">
-            Wiring from <span className="font-semibold text-[#E5E7EB]">{formatPinRef(project.components, activeWireSource)}</span> — click destination pin (Esc or right-click cancels)
+          <div className="pointer-events-none absolute top-2.5 left-1/2 z-20 -translate-x-1/2 rounded-[5px] border border-[#38BDF8]/55 bg-[#131C2E]/95 px-3 py-1.5 font-mono text-[10px] text-[#7DD3FC] shadow-lg">
+            Wiring from{" "}
+            <span className="font-semibold text-[#F1F5F9]">
+              {formatPinRef(project.components, activeWireSource)}
+            </span>
+            {activeWireWaypoints.length > 0 && (
+              <span className="ml-1.5 rounded-[3px] bg-[#38BDF8]/20 px-1 py-px text-[#BAE6FD]">
+                {activeWireWaypoints.length} bend{activeWireWaypoints.length === 1 ? "" : "s"}
+              </span>
+            )}{" "}
+            — Left-click canvas to bend · Click pin to finish
+            {activeWireWaypoints.length > 0 ? " · Backspace undo bend" : ""} · Esc/Right-click cancel
           </div>
         )}
 

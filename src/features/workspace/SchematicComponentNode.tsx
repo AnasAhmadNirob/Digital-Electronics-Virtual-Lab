@@ -27,10 +27,10 @@ const PIN_DIR_COLOR: Record<PinDirection, string> = {
 };
 
 const LOGIC_COLOR: Record<LogicValue, string> = {
-  1: "#22C55E",
+  1: "#10B981",
   0: "#64748B",
   X: "#F59E0B",
-  Z: "#3B82F6",
+  Z: "#38BDF8",
 };
 
 interface SchematicBodyProps {
@@ -60,8 +60,9 @@ function SchematicBody({
   highlightedPinNumbers,
   inspectedPinNumber,
 }: SchematicBodyProps) {
-  const stroke = selected ? "#60A5FA" : "#CBD5E1";
-  const fill = "#151D27";
+  const stroke = selected ? "#38BDF8" : "#CBD5E1";
+  const gateStroke = selected ? "#38BDF8" : "#A78BFA";
+  const fill = "#172236";
   const hw = geo.width / 2;
   const hh = geo.height / 2;
 
@@ -73,8 +74,8 @@ function SchematicBody({
           <path
             d="M -22 -24 H -2 C 11 -24 22 -13.2 22 0 C 22 13.2 11 24 -2 24 H -22 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
         </g>
@@ -87,11 +88,11 @@ function SchematicBody({
           <path
             d="M -22 -24 H -6 C 6.2 -24 16 -13.2 16 0 C 16 13.2 6.2 24 -6 24 H -22 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
-          <circle cx="20" cy="0" r="4" fill={fill} stroke={stroke} strokeWidth="1.8" />
+          <circle cx="20" cy="0" r="4" fill={fill} stroke={gateStroke} strokeWidth="1.8" />
         </g>
       );
 
@@ -102,8 +103,8 @@ function SchematicBody({
           <path
             d="M -24 -24 C -13 -12 -13 12 -24 24 H -8 C 7 24 16 12 22 0 C 16 -12 7 -24 -8 -24 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
         </g>
@@ -116,11 +117,11 @@ function SchematicBody({
           <path
             d="M -24 -24 C -13 -12 -13 12 -24 24 H -12 C 3 24 11 12 16 0 C 11 -12 3 -24 -12 -24 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
-          <circle cx="20" cy="0" r="4" fill={fill} stroke={stroke} strokeWidth="1.8" />
+          <circle cx="20" cy="0" r="4" fill={fill} stroke={gateStroke} strokeWidth="1.8" />
         </g>
       );
 
@@ -131,15 +132,15 @@ function SchematicBody({
           <path
             d="M -27 -24 C -16 -12 -16 12 -27 24"
             fill="none"
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinecap="round"
           />
           <path
             d="M -20 -24 C -9 -12 -9 12 -20 24 H -6 C 8 24 16 12 22 0 C 16 -12 8 -24 -6 -24 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
         </g>
@@ -152,18 +153,18 @@ function SchematicBody({
           <path
             d="M -27 -24 C -16 -12 -16 12 -27 24"
             fill="none"
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinecap="round"
           />
           <path
             d="M -20 -24 C -9 -12 -9 12 -20 24 H -10 C 3 24 11 12 16 0 C 11 -12 3 -24 -10 -24 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
-          <circle cx="20" cy="0" r="4" fill={fill} stroke={stroke} strokeWidth="1.8" />
+          <circle cx="20" cy="0" r="4" fill={fill} stroke={gateStroke} strokeWidth="1.8" />
         </g>
       );
 
@@ -174,11 +175,11 @@ function SchematicBody({
           <path
             d="M -20 -16 L 14 0 L -20 16 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
-          <circle cx="18" cy="0" r="4" fill={fill} stroke={stroke} strokeWidth="1.8" />
+          <circle cx="18" cy="0" r="4" fill={fill} stroke={gateStroke} strokeWidth="1.8" />
         </g>
       );
 
@@ -189,8 +190,8 @@ function SchematicBody({
           <path
             d="M -20 -16 L 20 0 L -20 16 Z"
             fill={fill}
-            stroke={stroke}
-            strokeWidth="1.8"
+            stroke={gateStroke}
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
         </g>
@@ -387,6 +388,9 @@ function SchematicBody({
 
       return (
         <g>
+          {isOn && (
+            <circle cx="-2" cy="0" r="21" fill={baseLedColor} fillOpacity="0.24" pointerEvents="none" />
+          )}
           <path d="M -40 0 H -14 M 14 0 H 40" stroke="#94A3B8" strokeWidth="1.6" />
           <path
             d="M -14 -12 L 10 0 L -14 12 Z"
